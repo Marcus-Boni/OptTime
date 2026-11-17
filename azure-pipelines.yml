@@ -139,6 +139,13 @@ stages:
           - script: pnpm install --frozen-lockfile
             displayName: Install dependencies for migrations
 
+          - script: pnpm exec tsx scripts/verify-ai-live.ts --require-api-key
+            displayName: Verify Foundry deployment with the pipeline secret
+            env:
+              AZURE_FOUNDRY_ENDPOINT: $(foundryEndpoint)
+              AZURE_FOUNDRY_DEPLOYMENT: $(foundryDeployment)
+              AZURE_FOUNDRY_API_KEY: $(AZURE_FOUNDRY_API_KEY)
+
           - script: |
               set -e
               if [ -n "$DATABASE_URL" ]; then
@@ -161,9 +168,10 @@ stages:
               package: $(Pipeline.Workspace)/drop/app.zip
               runtimeStack: $(runtimeStack)
               startUpCommand: node node_modules/next/dist/bin/next start -p $PORT
-              # Managed identity and Foundry RBAC must be provisioned first;
-              # no optional secret macros are injected into the app settings.
-              appSettings: '-AZURE_FOUNDRY_ENDPOINT "$(foundryEndpoint)" -AZURE_FOUNDRY_DEPLOYMENT "$(foundryDeployment)"'
+              appSettings: >-
+                -AZURE_FOUNDRY_ENDPOINT "$(foundryEndpoint)"
+                -AZURE_FOUNDRY_DEPLOYMENT "$(foundryDeployment)"
+                -AZURE_FOUNDRY_API_KEY "$(AZURE_FOUNDRY_API_KEY)"
 
           - script: |
               set -e

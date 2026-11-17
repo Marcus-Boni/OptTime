@@ -71,13 +71,23 @@ nenhum provedor. Retire-as da configuração local e, após validar a publicaç�
 das variáveis do pipeline e do App Service. Removê-las do código não revoga as
 credenciais nos serviços de origem.
 
-## App Service: identidade gerenciada
+## App Service em produção
 
 O ambiente publicado usa o App Service Linux `prd-opt-time`, grupo
 `rsg-opt-time-prd`, com Node 24. A migração mantém o comando de inicialização,
 o empacotamento e o smoke de `/api/health` do pipeline.
 
-Antes de publicar:
+O pipeline usa `AZURE_FOUNDRY_API_KEY` da aba **Variables** do Azure DevOps.
+Cadastre a chave do recurso `ai-painel-estrategico` como variável secreta. A etapa
+de deploy valida a credencial com chamadas sintéticas antes das migrações e
+configura a chave no App Service junto com o endpoint e o deployment. A chave
+fica fora da etapa de build e do artefato.
+
+Para migrar a produção para identidade gerenciada, substitua a validação por
+chave do pipeline por um teste executado com a identidade do App Service.
+Configure a identidade e valide a inferência antes de remover a chave.
+
+### Identidade gerenciada
 
 1. Habilite uma identidade gerenciada no App Service. Para a identidade
    atribuída pelo sistema, deixe `AZURE_FOUNDRY_CLIENT_ID` vazio. Para uma
@@ -90,9 +100,9 @@ Antes de publicar:
    de rede do Foundry para esse App Service. A autenticação da pessoa no portal
    não comprova o acesso da identidade de execução.
 4. Configure `AZURE_FOUNDRY_ENDPOINT` e `AZURE_FOUNDRY_DEPLOYMENT`. O pipeline
-   versiona apenas esses dois valores públicos. Deixe a chave ausente no
-   ambiente que utilizará identidade gerenciada; se houver uma chave configurada,
-   confira a precedência no provedor antes de assumir que o teste usou identidade.
+   versiona esses dois valores públicos. Retire o repasse da chave do pipeline
+   e remova a chave do App Service ao concluir a migração. Enquanto a chave
+   estiver configurada, o provedor usa a chave primeiro.
 
 O Azure fornece `IDENTITY_ENDPOINT` e `IDENTITY_HEADER` ao processo. A aplicação
 solicita um token para `https://ai.azure.com` usando o endpoint local do

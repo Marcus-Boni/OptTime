@@ -11,6 +11,12 @@ import { readFoundryConfig } from "@/lib/ai/providers/foundry-config";
 
 async function main(): Promise<void> {
   let config = readFoundryConfig();
+  if (process.argv.includes("--require-api-key")) {
+    assert.ok(
+      config?.apiKey,
+      "Foundry configuration requires a valid endpoint and the AZURE_FOUNDRY_API_KEY pipeline secret.",
+    );
+  }
   let authenticate:
     | ((signal: AbortSignal) => Promise<Record<string, string>>)
     | undefined;
