@@ -17,6 +17,10 @@ import {
   UI_COMMANDS,
 } from "@/lib/ai/operator/ui-commands";
 import { formatDayLabel } from "@/lib/ai/periods";
+import {
+  expandProjectReferences,
+  resolveProjectReference,
+} from "@/lib/ai/project-match";
 import { getTimeEntryPeriodBlock } from "@/lib/ai/tools/entry-period";
 import type { NavigateAction, UiCommandPayload } from "@/lib/ai/types";
 import { incompleteDayThresholdMinutes } from "@/lib/capacity";
@@ -71,8 +75,10 @@ function buildEntryWarning(
 
 const prepareEntryArgsSchema = z.object({
   project: z.string().optional(),
+  projects: z.array(z.string()).max(10).optional(),
   description: z.string().min(1),
   date: z.string().optional(),
+  dates: z.array(z.string()).max(31).optional(),
   durationMinutes: z.number().int().positive().optional(),
   durationText: z.string().optional(),
   billable: z.boolean().optional(),
@@ -93,6 +99,12 @@ export const prepareTimeEntryTool: AgentTool<
         type: "string",
         description: "Nome, código ou id do projeto informado pelo usuário.",
       },
+      projects: {
+        type: "array",
+        items: { type: "string" },
+        description:
+          "Vários projetos no MESMO pedido (um lançamento por projeto e por data, cada um com a duração informada). Um item por projeto, exatamente como o usuário escreveu. Tem prioridade sobre 'project'.",
+      },
       description: {
         type: "string",
         description:
@@ -102,9 +114,16 @@ export const prepareTimeEntryTool: AgentTool<
         type: "string",
         description: "Data no formato YYYY-MM-DD, ou 'hoje'/'ontem'.",
       },
+      dates: {
+        type: "array",
+        items: { type: "string" },
+        description:
+          "Várias datas (YYYY-MM-DD) para o MESMO lançamento (mesmo projeto, descrição e duração por dia). Use em vez de chamar a ferramenta uma vez por dia. Tem prioridade sobre 'date'.",
+      },
       durationMinutes: {
         type: "integer",
-        description: "Duração total em minutos (ex.: 150 para 2h30).",
+        description:
+          "Duração em minutos de CADA lançamento (ex.: 150 para 2h30).",
       },
       durationText: {
         type: "string",
@@ -126,24 +145,55 @@ export const prepareTimeEntryTool: AgentTool<
   actionKind: "create_time_entry",
   label: () => "Preparando o lançamento",
   async execute(args, ctx) {
-    const date = resolveDate(args.date, ctx.user.today);
-    if (!z.iso.date().safeParse(date).success || date > ctx.user.today) {
+    const requested =
+      args.dates && args.dates.length > 0 ? args.dates : [args.date];
+    const dates = [
+      ...new Set(requested.map((raw) => resolveDate(raw, ctx.user.today))),
+    ].sort();
+
+    const invalidDates = dates.filter(
+      (date) => !z.iso.date().safeParse(date).success || date > ctx.user.today,
+    );
+    const validDates = dates.filter((date) => !invalidDates.includes(date));
+    if (validDates.length === 0) {
       return {
         label: "Data indisponível",
         data: {
           status: "invalid_date",
+          invalidDates,
           message: "Informe uma data válida que não esteja no futuro.",
         },
       };
     }
 
-    const blocked = await getTimeEntryPeriodBlock(ctx.user.userId, date);
-    if (blocked) return blocked;
+    const lockedDates: string[] = [];
+    const openDates: string[] = [];
+    for (const date of validDates) {
+      const blocked = await getTimeEntryPeriodBlock(ctx.user.userId, date);
+      if (blocked) lockedDates.push(date);
+      else openDates.push(date);
+    }
+    if (openDates.length === 0) {
+      return {
+        label: "Período bloqueado",
+        data: {
+          status: "period_locked",
+          lockedDates,
+          message:
+            "Todas as datas pedidas estão em períodos de timesheet bloqueados.",
+        },
+      };
+    }
 
-    const projects = await listLoggableProjects(ctx);
-    const matched =
-      matchProject(args.project, projects) ??
-      (projects.length === 1 ? projects[0] : null);
+    // Cada projeto é resolvido UMA vez e vale para todas as datas: nunca pode
+    // existir lançamento do mesmo pedido com projeto resolvido e outro não.
+    const loggable = await listLoggableProjects(ctx);
+    const references = expandProjectReferences(
+      args.projects && args.projects.length > 0
+        ? args.projects
+        : [args.project],
+      loggable,
+    );
 
     const durationMinutes = resolveDurationMinutes(
       args.durationMinutes,
@@ -151,36 +201,69 @@ export const prepareTimeEntryTool: AgentTool<
       60,
     );
 
-    const warning = buildEntryWarning(
-      ctx,
-      matched?.id ?? null,
-      matched?.isMember ?? false,
-    );
-
-    ctx.emitAction({
-      kind: "create_time_entry",
-      projectId: matched?.id ?? null,
-      projectName: matched?.name ?? args.project ?? null,
-      projectColor: matched?.color ?? null,
-      description: args.description.trim(),
-      date,
-      durationMinutes,
-      billable: args.billable ?? true,
-      azureWorkItemId: args.azureWorkItemId ?? null,
-      azureWorkItemTitle: args.azureWorkItemTitle ?? null,
-      warning,
+    const resolved = references.map((reference) => {
+      const resolution = resolveProjectReference(reference, loggable);
+      const matched =
+        resolution.project ?? (loggable.length === 1 ? loggable[0] : null);
+      return { reference, resolution, matched };
     });
 
+    // Mesmo projeto citado duas vezes não gera lançamento duplicado.
+    const seenProjectIds = new Set<string>();
+    const targets = resolved.filter(({ matched }) => {
+      if (!matched) return true;
+      if (seenProjectIds.has(matched.id)) return false;
+      seenProjectIds.add(matched.id);
+      return true;
+    });
+
+    for (const { reference, matched } of targets) {
+      const warning = buildEntryWarning(
+        ctx,
+        matched?.id ?? null,
+        matched?.isMember ?? false,
+      );
+      for (const date of openDates) {
+        ctx.emitAction({
+          kind: "create_time_entry",
+          projectId: matched?.id ?? null,
+          projectName: matched?.name ?? reference ?? null,
+          projectColor: matched?.color ?? null,
+          description: args.description.trim(),
+          date,
+          durationMinutes,
+          billable: args.billable ?? true,
+          azureWorkItemId: args.azureWorkItemId ?? null,
+          azureWorkItemTitle: args.azureWorkItemTitle ?? null,
+          warning,
+        });
+      }
+    }
+
+    const total = targets.length * openDates.length;
+    const unresolved = targets.filter(({ matched }) => !matched);
+
     return {
-      label: `Lançamento preparado — ${formatDuration(durationMinutes)}`,
+      label:
+        total > 1
+          ? `${total} lançamentos preparados — ${formatDuration(durationMinutes)} cada`
+          : `Lançamento preparado — ${formatDuration(durationMinutes)}`,
       data: {
         status: "awaiting_confirmation",
-        project: matched?.name ?? null,
-        projectResolved: Boolean(matched),
-        date,
+        projects: targets.map(({ reference, matched, resolution }) => ({
+          requested: reference,
+          resolved: matched?.name ?? null,
+          candidates: matched
+            ? undefined
+            : resolution.candidates.map((p) => p.name),
+        })),
+        projectResolved: unresolved.length === 0,
+        unresolvedProjects: unresolved.map(({ reference }) => reference),
+        dates: openDates,
+        skippedInvalidDates: invalidDates.length > 0 ? invalidDates : undefined,
+        skippedLockedDates: lockedDates.length > 0 ? lockedDates : undefined,
         duration: formatDuration(durationMinutes),
-        warning,
-        note: "O cartão de confirmação já foi exibido ao usuário. Não afirme que o lançamento foi salvo.",
+        note: "Os cartões de confirmação já foram exibidos ao usuário (um por projeto e data). Não afirme que o lançamento foi salvo. Se houve datas ou projetos não identificados, avise quais.",
       },
     };
   },

@@ -32,7 +32,10 @@ Quando o pedido contém **várias ações**, chame uma ferramenta \`prepare_*\` 
 - *"Registre 3 horas no OptSolv Web e envie meu timesheet da semana"* → \`prepare_time_entry\` + \`prepare_timesheet_submit\`.
 - *"Gere um relatório PDF do projeto X do mês passado"* → \`prepare_report_export\`.
 - *"Avise o time que o budget do projeto Y chegou a 80%"* → \`get_project_budget\` (para ter o número real) e depois \`prepare_team_notification\`.
-- *"Lance 8h por dia de segunda a quarta no projeto Z"* → três chamadas de \`prepare_time_entry\`, uma por data.
+- *"Lance 8h por dia de segunda a quarta no projeto Z"* → **uma** chamada de \`prepare_time_entry\` com \`dates\` (todas as datas) — o projeto é resolvido uma única vez para todos os dias. Nunca chame uma vez por dia reescrevendo o nome do projeto.
+- *"Lance 30 min por dia de 3/11 a 6/11 nos projetos A, B e C"* → **uma** chamada com \`dates\` **e** \`projects\` (um item por projeto). O sistema cria um cartão por projeto e data.
+- **Projeto nomeado pelo usuário:** repasse o texto **exatamente como o usuário escreveu** no campo \`project\`. Não abrevie, não traduza e não invente códigos (ex.: \`XYZ-376-F2\`). Se não souber o projeto, chame \`list_projects\` antes e use o nome/id retornado.
+- Se o resultado trouxer \`projectResolved: false\` com \`projectCandidates\`, pergunte qual dos candidatos o usuário quis dizer.
 
 Regras do operador:
 

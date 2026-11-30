@@ -33,7 +33,7 @@
     "verify:hq": "tsx scripts/verify-hq-budget.ts && tsx scripts/verify-hq-capacity.ts",
     "verify:projects": "tsx scripts/verify-project-phases.ts",
     "verify:teams-bot": "tsx scripts/verify-teams-bot.ts",
-    "verify:ai": "tsx scripts/verify-ai-foundry.ts && tsx scripts/verify-ai-agent.ts && tsx scripts/verify-ai-delivery.ts",
+    "verify:ai": "tsx scripts/verify-ai-foundry.ts && tsx scripts/verify-ai-agent.ts && tsx scripts/verify-ai-project-match.ts && tsx scripts/verify-ai-time-entry-batch.ts && tsx scripts/verify-ai-delivery.ts",
     "verify:voice": "tsx scripts/verify-voice.ts",
     "verify:ai:live": "tsx --env-file=.env.local scripts/verify-ai-live.ts && tsx --env-file=.env.local scripts/verify-ai-workloads.ts --live",
     "verify:teams-bot:e2e": "tsx --env-file=.env.local scripts/teams-bot-e2e.ts",

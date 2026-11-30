@@ -14,6 +14,7 @@ import {
   type PeriodKey,
   resolvePeriod,
 } from "@/lib/ai/periods";
+import { resolveProjectReference } from "@/lib/ai/project-match";
 import type {
   JsonSchemaObject,
   SummaryDaySlice,
@@ -221,27 +222,7 @@ export async function listLoggableProjects(ctx: ToolContext) {
 export function matchProject<
   T extends { id: string; name: string; code: string },
 >(reference: string | undefined | null, projects: T[]): T | null {
-  if (!reference) return null;
-  const needle = reference.trim().toLowerCase();
-  if (!needle) return null;
-
-  const byId = projects.find((p) => p.id === reference);
-  if (byId) return byId;
-
-  const exact = projects.find(
-    (p) => p.name.toLowerCase() === needle || p.code.toLowerCase() === needle,
-  );
-  if (exact) return exact;
-
-  const partial = projects.find(
-    (p) =>
-      p.name.toLowerCase().includes(needle) ||
-      p.code.toLowerCase().includes(needle) ||
-      needle.includes(p.name.toLowerCase()) ||
-      needle.includes(p.code.toLowerCase()),
-  );
-
-  return partial ?? null;
+  return resolveProjectReference(reference, projects).project;
 }
 
 // ─── Tool: get_work_summary ──────────────────────────────────────────
