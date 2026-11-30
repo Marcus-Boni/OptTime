@@ -14,7 +14,10 @@ import {
   type PeriodKey,
   resolvePeriod,
 } from "@/lib/ai/periods";
-import { resolveProjectReference } from "@/lib/ai/project-match";
+import {
+  filterProjectsByQuery,
+  resolveProjectReference,
+} from "@/lib/ai/project-match";
 import type {
   JsonSchemaObject,
   SummaryDaySlice,
@@ -593,14 +596,7 @@ export const listProjectsTool: AgentTool<
       );
     }
 
-    const needle = args.query?.trim().toLowerCase();
-    const filtered = needle
-      ? projects.filter(
-          (p) =>
-            p.name.toLowerCase().includes(needle) ||
-            p.code.toLowerCase().includes(needle),
-        )
-      : projects;
+    const filtered = filterProjectsByQuery(args.query, projects);
 
     const enriched = filtered
       .map((p) => ({

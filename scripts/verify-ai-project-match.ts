@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import {
   expandProjectReferences,
+  filterProjectsByQuery,
   normalizeProjectText,
   resolveProjectReference,
 } from "@/lib/ai/project-match";
@@ -69,5 +70,18 @@ assert.deepEqual(
   ["OptSolv Web", "OPT-MOB"],
 );
 assert.deepEqual(expandProjectReferences([undefined], projects), [undefined]);
+
+// list_projects: vários termos e tolerância no filtro.
+{
+  // Listagem é mais permissiva que a resolução: inclui também a Fase 1 parecida.
+  const ids = filterProjectsByQuery(
+    "OptSolv Web, ARCELORMITTAL-376-F2",
+    projects,
+  ).map((p) => p.id);
+  assert.ok(ids.includes("p1") && ids.includes("p3") && !ids.includes("p4"));
+}
+assert.equal(filterProjectsByQuery("Diagnostico Patio", projects).length, 2);
+assert.equal(filterProjectsByQuery("", projects).length, projects.length);
+assert.equal(filterProjectsByQuery("inexistente xyz", projects).length, 0);
 
 console.log("verify-ai-project-match: ok");

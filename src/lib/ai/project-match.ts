@@ -185,3 +185,32 @@ export function expandProjectReferences<T extends MatchableProject>(
   }
   return expanded.length > 0 ? expanded : [undefined];
 }
+
+/**
+ * Filtro para listagens: aceita vários termos ("A, B e C") e tolera acento,
+ * pontuação e erros pequenos. Um projeto entra se qualquer termo o encontra
+ * (por texto contido ou por cobertura de palavras).
+ */
+export function filterProjectsByQuery<T extends MatchableProject>(
+  query: string | undefined | null,
+  projects: T[],
+): T[] {
+  const text = query?.trim();
+  if (!text) return projects;
+  const terms = text
+    .split(MULTI_REFERENCE_SEPARATOR)
+    .map((term) => normalizeProjectText(term))
+    .filter((term) => term.length > 0);
+  if (terms.length === 0) return projects;
+
+  return projects.filter((project) => {
+    const name = normalizeProjectText(project.name);
+    const code = normalizeProjectText(project.code);
+    return terms.some(
+      (term) =>
+        name.includes(term) ||
+        code.includes(term) ||
+        tokenCoverage(tokenize(term), project) >= FUZZY_MIN_COVERAGE,
+    );
+  });
+}
