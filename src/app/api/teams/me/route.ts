@@ -11,6 +11,7 @@ import { saveTeamsPreferencesSchema } from "@/lib/validations/teams.schema";
 
 interface TeamsPreferencesView {
   teamsStatusSyncEnabled: boolean;
+  teamsAutomaticMessagesEnabled: boolean;
   eveningDigestEnabled: boolean;
   /** "Sua reunião terminou — registrar?" in the Teams app chat. */
   teamsMeetingNudgeEnabled: boolean;
@@ -29,6 +30,7 @@ async function buildView(userId: string): Promise<TeamsPreferencesView | null> {
     where: eq(user.id, userId),
     columns: {
       teamsStatusSyncEnabled: true,
+      teamsAutomaticMessagesEnabled: true,
       eveningDigestEnabled: true,
       teamsMeetingNudgeEnabled: true,
       teamsWebhookUrl: true,
@@ -42,6 +44,7 @@ async function buildView(userId: string): Promise<TeamsPreferencesView | null> {
 
   return {
     teamsStatusSyncEnabled: row.teamsStatusSyncEnabled,
+    teamsAutomaticMessagesEnabled: row.teamsAutomaticMessagesEnabled,
     eveningDigestEnabled: row.eveningDigestEnabled,
     teamsMeetingNudgeEnabled: row.teamsMeetingNudgeEnabled,
     hasPersonalWebhook: Boolean(webhook),
@@ -158,6 +161,7 @@ export async function PUT(req: Request): Promise<Response> {
   try {
     const {
       teamsStatusSyncEnabled,
+      teamsAutomaticMessagesEnabled,
       eveningDigestEnabled,
       teamsMeetingNudgeEnabled,
       teamsWebhookUrl,
@@ -168,6 +172,9 @@ export async function PUT(req: Request): Promise<Response> {
       .set({
         ...(teamsStatusSyncEnabled !== undefined
           ? { teamsStatusSyncEnabled }
+          : {}),
+        ...(teamsAutomaticMessagesEnabled !== undefined
+          ? { teamsAutomaticMessagesEnabled }
           : {}),
         ...(eveningDigestEnabled !== undefined ? { eveningDigestEnabled } : {}),
         ...(teamsMeetingNudgeEnabled !== undefined

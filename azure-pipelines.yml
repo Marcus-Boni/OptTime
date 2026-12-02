@@ -75,6 +75,8 @@ stages:
         CI=true pnpm install --prod --frozen-lockfile --dir "$(deployFolder)" --config.node-linker=hoisted
         cp -R .next "$(deployFolder)/.next"
         cp -R drizzle "$(deployFolder)/drizzle"
+        mkdir -p "$(deployFolder)/App_Data/jobs/triggered/teams-notifications"
+        cp jobs/teams-notifications/* "$(deployFolder)/App_Data/jobs/triggered/teams-notifications/"
         if [ -d ".next/node_modules" ]; then
           rm -rf "$(deployFolder)/.next/node_modules"
           mkdir -p "$(deployFolder)/.next/node_modules"
@@ -172,6 +174,7 @@ stages:
                 -AZURE_FOUNDRY_ENDPOINT "$(foundryEndpoint)"
                 -AZURE_FOUNDRY_DEPLOYMENT "$(foundryDeployment)"
                 -AZURE_FOUNDRY_API_KEY "$(AZURE_FOUNDRY_API_KEY)"
+                -WEBSITE_SKIP_RUNNING_KUDUAGENT "false"
 
           - script: |
               set -e

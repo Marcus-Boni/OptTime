@@ -35,6 +35,7 @@ import type { User as UserType } from "@/types/user";
 
 interface TeamsPreferences {
   teamsStatusSyncEnabled: boolean;
+  teamsAutomaticMessagesEnabled: boolean;
   eveningDigestEnabled: boolean;
   teamsMeetingNudgeEnabled: boolean;
   hasPersonalWebhook: boolean;
@@ -166,14 +167,13 @@ export function TeamsSettingsClient() {
 
       const [meRes, settingsRes] = await Promise.all(requests);
 
-      if (meRes?.ok) {
-        const body = (await meRes.json()) as {
-          preferences: TeamsPreferences;
-          app?: TeamsAppAvailability;
-        };
-        setPreferences(body.preferences);
-        setTeamsApp(body.app ?? null);
-      }
+      if (!meRes?.ok) throw new Error("Falha ao carregar preferências.");
+      const body = (await meRes.json()) as {
+        preferences: TeamsPreferences;
+        app?: TeamsAppAvailability;
+      };
+      setPreferences(body.preferences);
+      setTeamsApp(body.app ?? null);
 
       if (settingsRes?.ok) {
         const body = (await settingsRes.json()) as {
@@ -197,6 +197,7 @@ export function TeamsSettingsClient() {
   const savePreferences = useCallback(
     async (patch: {
       teamsStatusSyncEnabled?: boolean;
+      teamsAutomaticMessagesEnabled?: boolean;
       eveningDigestEnabled?: boolean;
       teamsMeetingNudgeEnabled?: boolean;
       teamsWebhookUrl?: string | null;
@@ -356,6 +357,33 @@ export function TeamsSettingsClient() {
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
+              <div
+                data-tour="teams-automatic-messages"
+                className="flex items-center justify-between gap-4 rounded-lg border border-border/60 px-3 py-2.5"
+              >
+                <div>
+                  <Label htmlFor="teams-automatic-messages" className="text-sm">
+                    Mensagens automáticas do OptSolv Time
+                  </Label>
+                  <p
+                    id="teams-automatic-messages-description"
+                    className="text-xs text-muted-foreground"
+                  >
+                    Pause os lembretes de fim de dia e de reuniões, inclusive o
+                    envio alternativo do resumo por e-mail. Você pode continuar
+                    usando o bot pelo chat.
+                  </p>
+                </div>
+                <Switch
+                  id="teams-automatic-messages"
+                  aria-describedby="teams-automatic-messages-description"
+                  checked={preferences?.teamsAutomaticMessagesEnabled ?? false}
+                  disabled={!preferences || savingPreference}
+                  onCheckedChange={(checked) =>
+                    savePreferences({ teamsAutomaticMessagesEnabled: checked })
+                  }
+                />
+              </div>
               <div className="flex items-center justify-between gap-4 rounded-lg border border-border/60 px-3 py-2.5">
                 <div>
                   <Label htmlFor="evening-digest" className="text-sm">
@@ -363,18 +391,21 @@ export function TeamsSettingsClient() {
                       className="mr-1.5 inline size-3.5 text-brand-500"
                       aria-hidden="true"
                     />
-                    Lembrete vespertino (17h30, dias úteis)
+                    Resumo de fim de dia
                   </Label>
                   <p className="text-xs text-muted-foreground">
-                    “Confira se sua meta diária está fechada” com ações em 1
-                    clique. Chega no chat do app OptSolv Time no Teams; sem o
-                    app, pelo webhook pessoal ou por e-mail.
+                    Confira suas horas a partir das 17h30, em dias úteis, pelo
+                    horário de São Paulo. O resumo chega pelo Teams ou, se
+                    necessário, por e-mail.
                   </p>
                 </div>
                 <Switch
                   id="evening-digest"
                   checked={preferences?.eveningDigestEnabled ?? false}
-                  disabled={savingPreference}
+                  disabled={
+                    !preferences?.teamsAutomaticMessagesEnabled ||
+                    savingPreference
+                  }
                   onCheckedChange={(checked) =>
                     savePreferences({ eveningDigestEnabled: checked })
                   }
@@ -391,18 +422,21 @@ export function TeamsSettingsClient() {
                       className="mr-1.5 inline size-3.5 text-brand-500"
                       aria-hidden="true"
                     />
-                    Lembrete ao fim de cada reunião
+                    Lembrete após reuniões
                   </Label>
                   <p className="text-xs text-muted-foreground">
-                    Quando uma reunião da sua agenda termina, o app OptSolv Time
-                    pergunta no Teams se quer registrá-la — já com a duração
-                    real e o título. Exige o app instalado.
+                    Receba uma sugestão para registrar reuniões pendentes, com o
+                    título e a duração da chamada quando disponível. Exige o app
+                    instalado no Teams.
                   </p>
                 </div>
                 <Switch
                   id="meeting-nudge"
                   checked={preferences?.teamsMeetingNudgeEnabled ?? false}
-                  disabled={savingPreference}
+                  disabled={
+                    !preferences?.teamsAutomaticMessagesEnabled ||
+                    savingPreference
+                  }
                   onCheckedChange={(checked) =>
                     savePreferences({ teamsMeetingNudgeEnabled: checked })
                   }

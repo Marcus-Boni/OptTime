@@ -3,14 +3,14 @@
  *
  * For each opted-in user: how much was logged today, the gap to the daily
  * target, and 1-click actions (open the AI day reconstructor, open the time
- * page). Delivery prefers the user's personal Teams webhook (Power Automate
- * "notify me" flow) and falls back to e-mail. One log row per user per day
- * makes cron retries harmless.
+ * page). Delivery prefers the Teams app, then the personal webhook, then email.
+ * A reservation in the notification log prevents concurrent runs from sending
+ * the same digest.
  */
 
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
-import { and, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { getServerAppUrl } from "@/lib/app-url";
 import { dailyTargetMinutes } from "@/lib/capacity";
 import { getBackgroundMicrosoftToken } from "@/lib/collaboration/background-token";
@@ -25,14 +25,14 @@ import {
 import { sendEmail } from "@/lib/email";
 import { decrypt } from "@/lib/encryption";
 import { isHolidayDate } from "@/lib/holidays/service";
+import { getBotConfig } from "@/lib/teams/bot/config";
+import { sendPersonalCard } from "@/lib/teams/bot/proactive";
+import { buildEveningCard, type EveningMeeting } from "@/lib/teams/cards";
+import { postTeamsCard } from "@/lib/teams/client";
+import { getTeamsNotificationWindow } from "@/lib/teams/notification-window";
+import { getTeamsSettings } from "@/lib/teams/settings";
 import { mapWithConcurrencyLimit } from "@/lib/time-assistant/concurrency";
-import { todayInAppTimeZone } from "@/lib/timezone";
 import { formatDuration, parseLocalDate } from "@/lib/utils";
-import { getBotConfig } from "./bot/config";
-import { sendPersonalCard } from "./bot/proactive";
-import { buildEveningCard, type EveningMeeting } from "./cards";
-import { postTeamsCard } from "./client";
-import { getTeamsSettings } from "./settings";
 
 const DELIVERY_CONCURRENCY = 4;
 /** Below this gap the day counts as closed — no nudge. */
@@ -46,13 +46,11 @@ export interface EveningRunResult {
   failed: number;
 }
 
-interface EveningCandidate {
-  id: string;
-  name: string;
-  email: string;
-  weeklyCapacity: number;
-  teamsWebhookUrl: string | null;
-}
+const eveningRecipient = and(
+  eq(user.isActive, true),
+  eq(user.teamsAutomaticMessagesEnabled, true),
+  eq(user.eveningDigestEnabled, true),
+);
 
 /**
  * What Microsoft knows about one person's day: the meetings they have not
@@ -223,20 +221,48 @@ async function writeLog(
         channel,
         detail,
       })
-      .onConflictDoNothing();
+      .onConflictDoUpdate({
+        target: [
+          teamsNotificationLog.kind,
+          teamsNotificationLog.targetKey,
+          teamsNotificationLog.dateKey,
+        ],
+        set: { status, channel, detail },
+        setWhere:
+          status === "skipped"
+            ? sql`false`
+            : eq(teamsNotificationLog.status, "sending"),
+      });
   } catch (error: unknown) {
     console.error("[teams-evening] log write failed:", error);
   }
 }
 
-export async function runEveningDigest(): Promise<EveningRunResult> {
-  const today = todayInAppTimeZone();
-  const weekday = parseLocalDate(today).getDay();
+async function claimEveningDelivery(
+  userId: string,
+  dateKey: string,
+): Promise<boolean> {
+  const [claim] = await db
+    .insert(teamsNotificationLog)
+    .values({
+      id: crypto.randomUUID(),
+      kind: "evening",
+      targetKey: userId,
+      dateKey,
+      status: "sending",
+    })
+    .onConflictDoNothing()
+    .returning({ id: teamsNotificationLog.id });
+  return Boolean(claim);
+}
 
-  if (weekday === 0 || weekday === 6) {
+export async function runEveningDigest(): Promise<EveningRunResult> {
+  const { date: today, evening } = getTeamsNotificationWindow(new Date());
+
+  if (!evening) {
     return {
       status: "skipped",
-      reason: "Fim de semana — sem lembrete.",
+      reason: "Fora da janela de fim de dia (17h30–19h, dias úteis).",
       sent: 0,
       skipped: 0,
       failed: 0,
@@ -267,16 +293,15 @@ export async function runEveningDigest(): Promise<EveningRunResult> {
 
   const botConfig = await getBotConfig();
 
-  const candidates = (await db.query.user.findMany({
-    where: and(eq(user.isActive, true), eq(user.eveningDigestEnabled, true)),
+  const candidates = await db.query.user.findMany({
+    where: eveningRecipient,
     columns: {
       id: true,
       name: true,
       email: true,
       weeklyCapacity: true,
-      teamsWebhookUrl: true,
     },
-  })) as EveningCandidate[];
+  });
 
   if (candidates.length === 0) {
     return {
@@ -300,8 +325,7 @@ export async function runEveningDigest(): Promise<EveningRunResult> {
     .innerJoin(project, eq(timeEntry.projectId, project.id))
     .where(
       and(
-        gte(timeEntry.date, today),
-        lte(timeEntry.date, today),
+        eq(timeEntry.date, today),
         isNull(timeEntry.deletedAt),
         inArray(timeEntry.userId, userIds),
       ),
@@ -340,6 +364,7 @@ export async function runEveningDigest(): Promise<EveningRunResult> {
     candidates,
     DELIVERY_CONCURRENCY,
     async (candidate) => {
+      let claimed = false;
       try {
         if (await alreadyNotified(candidate.id, today)) {
           skipped += 1;
@@ -422,6 +447,22 @@ export async function runEveningDigest(): Promise<EveningRunResult> {
           appUrl,
         });
 
+        const recipient = await db.query.user.findFirst({
+          where: and(eq(user.id, candidate.id), eveningRecipient),
+          columns: { teamsWebhookUrl: true },
+        });
+        const window = getTeamsNotificationWindow(new Date());
+        if (!recipient || !window.evening || window.date !== today) {
+          skipped += 1;
+          return;
+        }
+
+        claimed = await claimEveningDelivery(candidate.id, today);
+        if (!claimed) {
+          skipped += 1;
+          return;
+        }
+
         // 1st choice: the private chat with the OptSolv Time app — no setup
         // needed by the person beyond having the app installed.
         const viaApp = await sendPersonalCard(
@@ -436,8 +477,8 @@ export async function runEveningDigest(): Promise<EveningRunResult> {
           return;
         }
 
-        const personalWebhook = candidate.teamsWebhookUrl
-          ? decrypt(candidate.teamsWebhookUrl) || null
+        const personalWebhook = recipient.teamsWebhookUrl
+          ? decrypt(recipient.teamsWebhookUrl) || null
           : null;
 
         if (personalWebhook) {
@@ -476,13 +517,17 @@ export async function runEveningDigest(): Promise<EveningRunResult> {
       } catch (error: unknown) {
         failed += 1;
         console.error("[teams-evening] delivery failed:", error);
-        await writeLog(
-          candidate.id,
-          today,
-          "failed",
-          "none",
-          error instanceof Error ? error.message.slice(0, 200) : "Erro",
-        );
+        // A delivery may have been accepted before a connection failed.
+        // Retry preparation failures, but keep claimed deliveries reserved.
+        if (claimed) {
+          await writeLog(
+            candidate.id,
+            today,
+            "failed",
+            "none",
+            error instanceof Error ? error.message.slice(0, 200) : "Erro",
+          );
+        }
       }
     },
   );

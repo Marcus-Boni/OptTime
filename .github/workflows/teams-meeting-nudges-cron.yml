@@ -2,10 +2,7 @@ name: Teams Meeting Nudges
 
 on:
   schedule:
-    # Every 10 minutes, 11:00–23:59 UTC = 08:00–20:59 America/Sao_Paulo,
-    # Monday to Friday. The endpoint also checks working hours in the app
-    # timezone, and its ledger guarantees one nudge per meeting even when
-    # GitHub delays or overlaps runs.
+    # Temporary fallback until the App Service WebJob is verified.
     - cron: "*/10 11-23 * * 1-5"
   workflow_dispatch:
     inputs:
@@ -16,14 +13,18 @@ on:
 
 jobs:
   trigger:
+    if: github.event_name != 'schedule' || vars.TEAMS_WEBJOB_PRIMARY != 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Trigger Teams meeting nudges
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
         run: |
-          DRY_RUN="${{ github.event.inputs.dry_run }}"
           QUERY=""
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            QUERY="?ignoreWorkingHours=1&dryRun=${DRY_RUN:-1}"
+            if [ "$DRY_RUN" != "0" ]; then
+              QUERY="?ignoreWorkingHours=1&dryRun=1"
+            fi
           fi
           curl -f -X POST "${{ secrets.APP_URL }}/api/cron/teams-meeting-nudges${QUERY}" \
             -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \

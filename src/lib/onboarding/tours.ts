@@ -511,6 +511,15 @@ export const TOURS: readonly TourDefinition[] = [
         hint: "Suas horas só aparecem no seu chat privado com o app, nunca em grupos.",
       },
       {
+        id: "teams-automatic-messages",
+        title: "Controle as mensagens automáticas",
+        description:
+          "Pause os avisos de reunião e o resumo de fim de dia de uma vez. Ao reativar, suas escolhas individuais continuam salvas.",
+        target: '[data-tour="teams-automatic-messages"]',
+        placement: "top",
+        route: "/dashboard/settings/integrations/teams",
+      },
+      {
         id: "teams-meeting-nudge",
         title: "Lembrete ao fim de cada reunião",
         description:

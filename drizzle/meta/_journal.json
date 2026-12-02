@@ -253,6 +253,13 @@
       "when": 1788550400000,
       "tag": "0035_timebot_threads",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1788636800000,
+      "tag": "0036_teams_automatic_messages",
+      "breakpoints": true
     }
   ]
 }

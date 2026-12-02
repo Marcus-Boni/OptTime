@@ -6,12 +6,12 @@ export const dynamic = "force-dynamic";
 /**
  * POST - "Sua reunião terminou — registrar?" no app do Teams.
  *
- * Triggered every 10 minutes on weekdays by GitHub Actions (see
- * .github/workflows/teams-meeting-nudges-cron.yml). The teams_meeting_nudge
+ * Triggered every 10 minutes on weekdays by the App Service WebJob.
+ * The teams_meeting_nudge
  * ledger makes overlapping runs safe: each meeting is asked about once.
  *
  * Query flags for manual checks: `dryRun=1` counts what would be sent without
- * sending; `ignoreWorkingHours=1` runs outside the 08h–21h window.
+ * sending; `ignoreWorkingHours=1` lets a dry run inspect outside 08h–21h.
  */
 export async function POST(req: Request): Promise<Response> {
   const cronSecret = process.env.CRON_SECRET;

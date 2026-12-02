@@ -23,12 +23,16 @@ import { buildCollaborationDay } from "@/lib/collaboration/service";
 import type { BotCredentials } from "@/lib/teams/bot/auth";
 import { getBotConfig } from "@/lib/teams/bot/config";
 import { loadBotUserContext } from "@/lib/teams/bot/context";
-import { countNudgesOn, loadMutedSeries } from "@/lib/teams/bot/nudges";
+import {
+  countNudgesOn,
+  loadMutedSeries,
+  loadProcessedMeetingIds,
+  MAX_NUDGES_PER_DAY,
+} from "@/lib/teams/bot/nudges";
 import { buildTeamsPrincipal } from "@/lib/teams/commands";
 import {
   deliverMeetingNudge,
   loadNudgeCandidates,
-  MAX_NUDGES_PER_DAY,
   MIN_MEETING_MINUTES,
   type NudgeCandidate,
   nudgeMinutes,
@@ -38,9 +42,9 @@ import {
   pruneMeetingWatches,
   syncMeetingWatches,
 } from "@/lib/teams/meeting-watch";
+import { getTeamsNotificationWindow } from "@/lib/teams/notification-window";
 import { getTeamsSettings } from "@/lib/teams/settings";
 import { mapWithConcurrencyLimit } from "@/lib/time-assistant/concurrency";
-import { getAppTimeZone, todayInAppTimeZone } from "@/lib/timezone";
 import type { MeetingSignal } from "@/types/collaboration";
 
 export { meetingLabel, nudgeMinutes } from "@/lib/teams/meeting-nudge-delivery";
@@ -52,15 +56,13 @@ const END_GRACE_MS = 2 * 60_000;
  * late cron run without pinging about the morning in the evening.
  */
 const LOOKBACK_MS = 2 * 60 * 60_000;
-/** Local hours in which nudges may go out (inclusive start, exclusive end). */
-const WORKING_HOURS = { start: 8, end: 21 } as const;
 const CONCURRENCY = 4;
 
 export interface MeetingNudgeOptions {
   now?: Date;
   /** Count what would be sent, without claiming or sending anything. */
   dryRun?: boolean;
-  /** Manual runs outside the working-hours window (workflow_dispatch). */
+  /** Allow a dry run outside the working-hours window (workflow_dispatch). */
   ignoreWorkingHours?: boolean;
 }
 
@@ -95,27 +97,14 @@ export function selectMeetingsToNudge(
     .sort((a, b) => Date.parse(a.endIso) - Date.parse(b.endIso));
 }
 
-function localHour(now: Date): number {
-  return Number(
-    new Intl.DateTimeFormat("en-US", {
-      hour: "numeric",
-      hourCycle: "h23",
-      timeZone: getAppTimeZone(),
-    }).format(now),
-  );
-}
-
 export async function runMeetingNudges(
   options: MeetingNudgeOptions = {},
 ): Promise<MeetingNudgeRunResult> {
   const now = options.now ?? new Date();
   const empty = { users: 0, sent: 0, skipped: 0, failed: 0 };
 
-  const hour = localHour(now);
-  if (
-    !options.ignoreWorkingHours &&
-    (hour < WORKING_HOURS.start || hour >= WORKING_HOURS.end)
-  ) {
+  const { date: today, meeting } = getTeamsNotificationWindow(now);
+  if (!meeting && !(options.dryRun && options.ignoreWorkingHours)) {
     return {
       status: "skipped",
       reason: "Fora do horário comercial.",
@@ -150,7 +139,6 @@ export async function runMeetingNudges(
   }
 
   const candidates = await loadNudgeCandidates();
-  const today = todayInAppTimeZone();
   let sent = 0;
   let skipped = 0;
   let failed = 0;
@@ -218,15 +206,16 @@ async function nudgeOne(
     await syncMeetingWatches(candidate, day.meetings, run.now);
   }
 
-  const [mutedSeries, deferred] = await Promise.all([
+  const [mutedSeries, deferred, processed] = await Promise.all([
     loadMutedSeries(candidate.id),
     loadDeferredMeetingIds(candidate.id, run.now.getTime()),
+    loadProcessedMeetingIds(candidate.id, run.today),
   ]);
   const meetings = selectMeetingsToNudge(
     day.meetings,
     run.now.getTime(),
     mutedSeries,
-    deferred,
+    new Set([...deferred, ...processed]),
   );
   if (meetings.length === 0) return tally;
 
@@ -240,7 +229,8 @@ async function nudgeOne(
 
   const context = await loadBotUserContext(buildTeamsPrincipal(candidate));
 
-  for (const meeting of meetings.slice(0, budget)) {
+  for (const meeting of meetings) {
+    if (tally.sent >= budget) break;
     const outcome = await deliverMeetingNudge({
       candidate,
       meeting,
@@ -253,7 +243,7 @@ async function nudgeOne(
     else if (outcome === "gone") {
       tally.failed += 1;
       break;
-    }
+    } else tally.skipped += 1;
   }
 
   return tally;

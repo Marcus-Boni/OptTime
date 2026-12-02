@@ -3,13 +3,13 @@ name: Teams Evening Digest
 on:
   schedule:
     # 20:30 UTC = 17:30 America/Sao_Paulo, Monday to Friday.
-    # The endpoint skips weekends in the app timezone and logs one row per
-    # user per day, so retries never double-notify anyone.
+    # Temporary fallback until the App Service WebJob is verified.
     - cron: "30 20 * * 1-5"
   workflow_dispatch: # manual trigger for testing
 
 jobs:
   trigger:
+    if: github.event_name != 'schedule' || vars.TEAMS_WEBJOB_PRIMARY != 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Trigger Teams evening digest

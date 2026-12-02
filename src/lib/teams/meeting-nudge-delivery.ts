@@ -8,7 +8,7 @@
  * meeting first wins; the other finds the ledger row and does nothing.
  */
 
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { teamsBotConversation, user } from "@/lib/db/schema";
 import type { BotCredentials } from "@/lib/teams/bot/auth";
@@ -22,16 +22,15 @@ import { forgetPersonalConversation } from "@/lib/teams/bot/conversations";
 import type { TimeDraft } from "@/lib/teams/bot/intent";
 import {
   claimNudge,
-  countNudgesOn,
   loadMutedSeries,
   setNudgeStatus,
 } from "@/lib/teams/bot/nudges";
 import { buildTeamsPrincipal } from "@/lib/teams/commands";
+import { getTeamsNotificationWindow } from "@/lib/teams/notification-window";
 import { matchProjectBySubject } from "@/lib/time-assistant/reconstruct";
 import { getAppTimeZone } from "@/lib/timezone";
 
 export const MIN_MEETING_MINUTES = 10;
-export const MAX_NUDGES_PER_DAY = 8;
 
 /** The meeting facts a card needs, from the calendar or a watch row. */
 export interface NudgeMeeting {
@@ -103,14 +102,19 @@ const CANDIDATE_COLUMNS = {
 export async function loadNudgeCandidates(
   userIds?: string[],
 ): Promise<NudgeCandidate[]> {
-  const rows = await db
+  if (userIds?.length === 0) return [];
+  return db
     .select(CANDIDATE_COLUMNS)
     .from(user)
     .innerJoin(teamsBotConversation, eq(teamsBotConversation.userId, user.id))
     .where(
-      and(eq(user.isActive, true), eq(user.teamsMeetingNudgeEnabled, true)),
+      and(
+        eq(user.isActive, true),
+        eq(user.teamsAutomaticMessagesEnabled, true),
+        eq(user.teamsMeetingNudgeEnabled, true),
+        userIds ? inArray(user.id, userIds) : undefined,
+      ),
     );
-  return userIds ? rows.filter((row) => userIds.includes(row.id)) : rows;
 }
 
 export type DeliveryOutcome =
@@ -142,19 +146,7 @@ export async function deliverMeetingNudge(
   ) {
     return "skipped";
   }
-  if ((await countNudgesOn(candidate.id, date)) >= MAX_NUDGES_PER_DAY) {
-    return "skipped";
-  }
-
   const proposalId = crypto.randomUUID();
-  const claimed = await claimNudge({
-    userId: candidate.id,
-    meetingId: meeting.id,
-    meetingDate: date,
-    proposalId,
-  });
-  if (!claimed) return "duplicate";
-
   const context =
     input.context ?? (await loadBotUserContext(buildTeamsPrincipal(candidate)));
 
@@ -183,6 +175,17 @@ export async function deliverMeetingNudge(
     meeting: { label: meetingLabel(meeting), seriesId: meeting.seriesId },
   });
 
+  const window = getTeamsNotificationWindow(new Date());
+  if (!window.meeting || window.date !== date) return "skipped";
+
+  const claimed = await claimNudge({
+    userId: candidate.id,
+    meetingId: meeting.id,
+    meetingDate: date,
+    proposalId,
+  });
+  if (!claimed) return "duplicate";
+
   try {
     await sendToConversation(
       input.credentials,
@@ -196,7 +199,8 @@ export async function deliverMeetingNudge(
     );
     return "sent";
   } catch (error: unknown) {
-    await setNudgeStatus(proposalId, "failed");
+    const status = error instanceof ConnectorError ? error.status : null;
+    await setNudgeStatus(proposalId, status === 429 ? "retryable" : "failed");
     if (
       error instanceof ConnectorError &&
       (error.status === 403 || error.status === 404)

@@ -4,9 +4,9 @@ export const maxDuration = 300;
 export const dynamic = "force-dynamic";
 
 /**
- * POST - Lembrete Vespertino Interativo (17h30, dias úteis).
+ * POST - Lembrete Vespertino Interativo (17h30–19h, dias úteis).
  *
- * Triggered by GitHub Actions (see .github/workflows/teams-evening-cron.yml).
+ * Triggered by the App Service WebJob, with GitHub Actions as a fallback.
  * One teams_notification_log row per user per day keeps re-runs from
  * double-notifying anyone.
  */

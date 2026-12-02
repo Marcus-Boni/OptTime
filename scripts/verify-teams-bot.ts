@@ -44,6 +44,12 @@ async function main(): Promise<void> {
   const { selectMeetingsToWatch, hashJoinUrl } = await import(
     "@/lib/teams/meeting-watch"
   );
+  const { getTeamsNotificationWindow } = await import(
+    "@/lib/teams/notification-window"
+  );
+  const { saveTeamsPreferencesSchema } = await import(
+    "@/lib/validations/teams.schema"
+  );
   const crypto = await import("node:crypto");
 
   let passed = 0;
@@ -60,6 +66,77 @@ async function main(): Promise<void> {
       throw error;
     }
   }
+
+  await check("resumo rejeita os quatro horários atrasados observados", () => {
+    const previous = process.env.APP_TIMEZONE;
+    process.env.APP_TIMEZONE = "America/Sao_Paulo";
+    try {
+      for (const iso of [
+        "2026-11-18T22:58:00-03:00",
+        "2026-11-24T01:55:00-03:00",
+        "2026-11-27T00:08:00-03:00",
+        "2026-12-01T06:31:00-03:00",
+      ]) {
+        const window = getTeamsNotificationWindow(new Date(iso));
+        assert.equal(window.evening, false);
+        assert.equal(window.meeting, false);
+        assert.equal(window.date, iso.slice(0, 10));
+      }
+      assert.equal(
+        getTeamsNotificationWindow(new Date("2026-12-01T20:29Z")).evening,
+        false,
+      );
+      assert.equal(
+        getTeamsNotificationWindow(new Date("2026-12-01T20:30Z")).evening,
+        true,
+      );
+      assert.equal(
+        getTeamsNotificationWindow(new Date("2026-12-01T21:59Z")).evening,
+        true,
+      );
+      assert.equal(
+        getTeamsNotificationWindow(new Date("2026-12-01T22:00Z")).evening,
+        false,
+      );
+      assert.equal(
+        getTeamsNotificationWindow(new Date("2026-12-01T11:00Z")).meeting,
+        true,
+      );
+      assert.equal(
+        getTeamsNotificationWindow(new Date("2026-12-02T00:00Z")).meeting,
+        false,
+      );
+      assert.deepEqual(
+        getTeamsNotificationWindow(new Date("2026-12-05T20:30Z")),
+        {
+          date: "2026-12-05",
+          evening: false,
+          meeting: false,
+        },
+      );
+    } finally {
+      if (previous === undefined) delete process.env.APP_TIMEZONE;
+      else process.env.APP_TIMEZONE = previous;
+    }
+  });
+
+  await check(
+    "pausar mensagens é independente das preferências individuais",
+    () => {
+      assert.deepEqual(
+        saveTeamsPreferencesSchema.parse({
+          teamsAutomaticMessagesEnabled: false,
+        }),
+        { teamsAutomaticMessagesEnabled: false },
+      );
+      assert.equal(
+        saveTeamsPreferencesSchema.safeParse({
+          teamsAutomaticMessagesEnabled: "false",
+        }).success,
+        false,
+      );
+    },
+  );
 
   const context = {
     today: "2026-10-06", // a Tuesday
@@ -597,6 +674,7 @@ async function main(): Promise<void> {
         online("comeca-em-30", 30, 60),
         online("amanha-cedo", 300, 330),
         online("terminou-ha-2h", -180, -120),
+        online("terminou-ha-5min", -45, -5),
         online("presencial", -20, 10, { isOnline: false, joinWebUrl: null }),
       ],
       NOW,

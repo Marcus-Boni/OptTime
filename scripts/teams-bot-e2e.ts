@@ -41,7 +41,8 @@ async function main(): Promise<number> {
   const { db } = await import("@/lib/db");
   const { user, teamsBotAction, teamsBotConversation, teamsMeetingNudge } =
     await import("@/lib/db/schema");
-  const { loadMutedSeries } = await import("@/lib/teams/bot/nudges");
+  const { claimNudge, loadMutedSeries, MAX_NUDGES_PER_DAY, setNudgeStatus } =
+    await import("@/lib/teams/bot/nudges");
   const { applyMeetingCallEvent, handleNotificationBatch } = await import(
     "@/lib/teams/meeting-watch"
   );
@@ -364,6 +365,66 @@ async function main(): Promise<number> {
     );
 
     if (nudgesMigrated) {
+      harness.phase("Preferências de mensagens e envios concorrentes");
+      const { PUT } = await import("@/app/api/teams/me/route");
+      const cookie = await harness.makeSessionCookie(lead.id);
+      const setAutomaticMessages = (enabled: boolean) =>
+        PUT(
+          new Request("https://opt-time.example/api/teams/me", {
+            method: "PUT",
+            headers: { Cookie: cookie, "Content-Type": "application/json" },
+            body: JSON.stringify({ teamsAutomaticMessagesEnabled: enabled }),
+          }),
+        );
+      const reserve = (meetingId: string, proposalId = crypto.randomUUID()) =>
+        claimNudge({
+          userId: lead.id,
+          meetingId,
+          meetingDate: today,
+          proposalId,
+        });
+      const paused = await setAutomaticMessages(false);
+      const { preferences } = (await paused.json()) as {
+        preferences?: {
+          teamsAutomaticMessagesEnabled: boolean;
+          eveningDigestEnabled: boolean;
+          teamsMeetingNudgeEnabled: boolean;
+        };
+      };
+      harness.check(
+        "pausa salva sem alterar as escolhas individuais",
+        paused.ok &&
+          preferences?.teamsAutomaticMessagesEnabled === false &&
+          preferences.eveningDigestEnabled === true &&
+          preferences.teamsMeetingNudgeEnabled === true,
+      );
+      harness.check(
+        "pausa impede a reserva de um aviso",
+        !(await reserve("paused")),
+      );
+      harness.check("reativa os avisos", (await setAutomaticMessages(true)).ok);
+      const sameMeeting = await Promise.all([reserve("same"), reserve("same")]);
+      harness.check(
+        "só um gatilho reserva a reunião",
+        sameMeeting.filter(Boolean).length === 1,
+      );
+      const retryProposal = crypto.randomUUID();
+      const firstAttempt = await reserve("retry", retryProposal);
+      await setNudgeStatus(retryProposal, "retryable");
+      harness.check(
+        "Teams pode recusar com 429 e permitir nova tentativa",
+        firstAttempt && (await reserve("retry")),
+      );
+      const parallel = await Promise.all(
+        Array.from({ length: MAX_NUDGES_PER_DAY }, (_, index) =>
+          reserve(`parallel-${index}`),
+        ),
+      );
+      harness.check(
+        "limite diário vale mesmo com concorrência",
+        parallel.filter(Boolean).length === MAX_NUDGES_PER_DAY - 2,
+      );
+
       harness.phase("Lembrete pós-reunião — botões do card");
       const nudgeAction = async (
         verb: string,

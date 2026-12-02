@@ -64,10 +64,12 @@ respondem que a integração está inativa. É o freio de mão de toda a feature
 ### Por e-mail (zero configuração)
 
 1. Admin: ligue **"Vespertino (17h30)"** na seção de administração.
-2. Cada pessoa: ligue **"Lembrete vespertino"** nas suas notificações.
+2. Em **Minhas notificações**, ligue **Mensagens automáticas do OptSolv Time**
+   e **Resumo de fim de dia**.
 
-Pronto. Às 17h30 (dias úteis), quem ainda não fechou o dia recebe um e-mail com
-o gap e um botão **"✨ Preencher meu dia com IA"** que abre o reconstructor.
+O envio começa às 17h30 em dias úteis. O servidor aceita tentativas até antes
+das 19h, no fuso da organização. Quem ainda precisa conferir as horas recebe um
+resumo com um atalho para **Preencher meu dia com IA**.
 
 > Quem já bateu a meta do dia não recebe nada — o lembrete só existe quando há
 > algo a fazer.
@@ -432,15 +434,16 @@ Quando uma reunião da agenda termina, o app manda no chat privado:
    e quando a chamada **termina** (`callEnded`). O card chega segundos depois
    que *você* sai — mesmo que a reunião continue sem você — com o **tempo real
    que você ficou** (entradas e saídas somadas). Detalhes em §8.4.1.
-2. **Verificação a cada 10 min (rede de segurança).** A cron
-   `teams-meeting-nudges-cron.yml` chama `POST /api/cron/teams-meeting-nudges`
+2. **Verificação a cada 10 min (rede de segurança).** O WebJob
+   `teams-notifications` chama `POST /api/cron/teams-meeting-nudges`
    das 08h às 21h, em dias úteis. Ela monta o dia pelo mesmo módulo de
    colaboração do painel e do vespertino, inscreve no Graph as reuniões do
    Teams que vão começar (ou já começaram) e pergunta das reuniões que
    terminaram pelo calendário nas últimas 2 h — presenciais, de outras
-   plataformas ou qualquer evento que o Graph não tenha entregue. Reunião ainda
-   monitorada ao vivo fica com o gatilho instantâneo, para a cron nunca
-   perguntar de uma reunião que estourou o horário e ainda está rolando.
+   plataformas ou qualquer evento que o Graph não tenha entregue. Uma
+   assinatura ativa tem até 10 min para entregar o evento. Se o Graph registrou
+   que a pessoa ainda está na chamada, a verificação espera enquanto durar a
+   assinatura, até 90 min após o fim previsto.
 
 Os dois gatilhos usam o mesmo registro (`teams_meeting_nudge`): quem pegar a
 reunião primeiro envia; o outro não repete.
@@ -489,13 +492,14 @@ fora do dia de trabalho; no máximo 8 por dia; cada reunião é perguntada uma
 única no assunto (nome, código ou cliente do projeto). Sem evidência, o card
 pede a escolha — nunca usa o “mais usado” como palpite para reunião.
 
-**Liga/desliga.** Admin: “Lembrete pós-reunião” na configuração da
-organização. Pessoa: “Lembrete ao fim de cada reunião” em Minhas notificações
-(ligado por padrão para quem tem o app).
+**Liga/desliga.** O admin controla “Lembrete pós-reunião” pela organização.
+Cada pessoa pode desmarcar **Lembrete após reuniões** ou pausar os dois avisos
+em **Mensagens automáticas do OptSolv Time**. A pausa inclui o envio
+alternativo do resumo e mantém salvas as escolhas individuais.
 
 **Testar sem esperar.** GitHub → Actions → *Teams Meeting Nudges* → *Run
 workflow*. O padrão é `dry_run = 1`: conta o que seria enviado, sem enviar.
-Use `0` para enviar de verdade (ignora o horário comercial).
+Use `0` para enviar de verdade dentro da janela das 08h às 21h em dias úteis.
 
 > Requer as migrações `0029_teams_meeting_nudge` e `0030_graph_meeting_watch`
 > e o escopo de calendário do login Microsoft (já concedido). Pessoas que nunca entraram com a Microsoft
@@ -524,7 +528,7 @@ variável no App Service.
 | "Não encontrei sua conta" | E-mail do Teams não existe no OptSolv Time — a pessoa precisa entrar uma vez com o login Microsoft |
 | "Registrar horas" não aparece no + | App não publicado/permitido na política do tenant, ou cliente do Teams sem recarregar |
 | Respostas pedidas em grupo não chegam no privado | A pessoa ainda não instalou o app no escopo pessoal (abra o app uma vez pela barra lateral) |
-| Lembrete de reunião não chega | App não instalado no escopo pessoal, preferência desligada, reunião < 10 min ou já lançada, ou a cron ainda não rodou (até ~10 min + atraso do GitHub). Veja `[teams_meeting_nudge_run]` nos logs |
+| Lembrete de reunião não chega | App pessoal ausente, preferência desligada, reunião curta, lançamento já registrado ou o próximo ciclo ainda não rodou. Consulte o histórico do WebJob e `[teams_meeting_nudge_run]` |
 | Interpretação "dura" (descrição literal) | Provedores de IA indisponíveis — o parser de regras assumiu. Veja `[completeText]` nos logs |
 
 ---
@@ -542,8 +546,25 @@ variável no App Service.
 | Status não muda | Escopo `Presence.ReadWrite` não consentido no tenant, ou sessão anterior ao consentimento (relogue) |
 | Login falha com `AADSTS65001` | `Presence.ReadWrite` pedido sem admin consent — conceda no Entra (§7, Passo 1) |
 
-**Testar sem esperar o horário:** rode os workflows manualmente no GitHub
-(*Actions → Teams Standup Digest / Teams Evening Digest → Run workflow*).
+### Agendamento no App Service
+
+O pipeline inclui `jobs/teams-notifications` no pacote do App Service e habilita
+o Kudu no Linux com `WEBSITE_SKIP_RUNNING_KUDUAGENT=false`. O WebJob usa
+`CRON_SECRET` e a URL pública já configurados na aplicação. A expressão usa
+UTC e cobre as 08h às 21h de São Paulo em dias úteis. As rotas conferem
+novamente o horário no `APP_TIMEZONE` antes de enviar.
+
+Depois do deploy, confirme que o Always On continua ativo e confira as
+execuções agendadas de `teams-notifications` no App Service. Após validar a
+cadência e a entrega, defina a variável de repositório `TEAMS_WEBJOB_PRIMARY`
+como `true` no GitHub para encerrar os disparos agendados legados. Remova a
+variável para reativar a contingência. Os workflows manuais continuam
+disponíveis e respeitam as janelas do servidor para envios reais.
+
+Se o WebJob falhar, consulte o código HTTP e as contagens no histórico da
+execução. No resumo, uma tentativa com resultado incerto fica reservada em
+`teams_notification_log` no dia. Confira o canal de entrega antes de qualquer
+reenvio manual.
 
 ---
 

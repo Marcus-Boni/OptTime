@@ -16,7 +16,7 @@
  */
 
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { and, eq, inArray, lt } from "drizzle-orm";
+import { and, eq, gt, inArray, lt } from "drizzle-orm";
 import { getServerAppUrl } from "@/lib/app-url";
 import { db } from "@/lib/db";
 import {
@@ -58,8 +58,8 @@ const SUBSCRIBE_AHEAD_MS = 45 * 60_000;
 const LISTEN_AFTER_END_MS = 90 * 60_000;
 /** Graph's ceiling for meeting-call subscriptions is three days. */
 const MAX_SUBSCRIPTION_MS = 3 * 24 * 60 * 60_000 - 10 * 60_000;
-/** The cron leaves a live watch alone until this long after the end. */
-const DEFER_TO_EVENTS_MS = 45 * 60_000;
+/** Allow delayed call events before using the calendar's end time. */
+const DEFER_TO_EVENTS_MS = 10 * 60_000;
 
 // ─── Health (shown to admins) ────────────────────────────────────────
 
@@ -242,9 +242,7 @@ export function selectMeetingsToWatch(
     if (meeting.alreadyLogged || meeting.confidence === "low") return false;
     const start = Date.parse(meeting.startIso);
     const end = Date.parse(meeting.endIso);
-    return (
-      start - nowMs <= SUBSCRIBE_AHEAD_MS && end + LISTEN_AFTER_END_MS > nowMs
-    );
+    return start - nowMs <= SUBSCRIBE_AHEAD_MS && end > nowMs;
   });
 }
 
@@ -324,23 +322,26 @@ export async function loadDeferredMeetingIds(
       eventId: teamsMeetingWatch.eventId,
       endIso: teamsMeetingWatch.endIso,
       joinedAt: teamsMeetingWatch.joinedAt,
-      status: teamsMeetingWatch.status,
     })
     .from(teamsMeetingWatch)
+    .innerJoin(
+      graphMeetingSubscription,
+      eq(graphMeetingSubscription.joinUrlHash, teamsMeetingWatch.joinUrlHash),
+    )
     .where(
       and(
         eq(teamsMeetingWatch.userId, userId),
         eq(teamsMeetingWatch.status, "watching"),
+        gt(graphMeetingSubscription.expiresAt, new Date(nowMs)),
       ),
     );
 
   return new Set(
     rows
-      .filter(
-        (row) =>
-          row.joinedAt !== null ||
-          Date.parse(row.endIso) + DEFER_TO_EVENTS_MS > nowMs,
-      )
+      .filter((row) => {
+        const grace = row.joinedAt ? LISTEN_AFTER_END_MS : DEFER_TO_EVENTS_MS;
+        return Date.parse(row.endIso) + grace > nowMs;
+      })
       .map((row) => row.eventId),
   );
 }

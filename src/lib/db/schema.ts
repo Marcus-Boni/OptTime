@@ -74,6 +74,10 @@ export const user = pgTable("user", {
     .notNull(),
   /** Personal Teams incoming-webhook URL (AES-256-GCM encrypted) for direct notifications */
   teamsWebhookUrl: text("teams_webhook_url"),
+  /** Pause both automatic personal Teams reminders while keeping each preference. */
+  teamsAutomaticMessagesEnabled: boolean("teams_automatic_messages_enabled")
+    .default(true)
+    .notNull(),
   /** Receive the interactive end-of-day digest (Teams webhook or e-mail fallback) */
   eveningDigestEnabled: boolean("evening_digest_enabled")
     .default(true)
@@ -1320,7 +1324,7 @@ export type TeamsNotificationStatus = "sent" | "skipped" | "failed";
 
 /**
  * Idempotency ledger for Teams digests: the unique (kind, targetKey, dateKey)
- * index guarantees a cron re-run on the same day cannot double-post.
+ * index lets the evening digest reserve a delivery before sending.
  */
 export const teamsNotificationLog = pgTable(
   "teams_notification_log",
@@ -1332,7 +1336,7 @@ export const teamsNotificationLog = pgTable(
     targetKey: text("target_key").notNull(),
     /** Local calendar day the notification covers, YYYY-MM-DD */
     dateKey: text("date_key").notNull(),
-    /** "sent" | "skipped" | "failed" */
+    /** "sending" | "sent" | "skipped" | "failed" */
     status: text("status").notNull(),
     /** Delivery channel used: "teams" | "email" | "none" */
     channel: text("channel"),
@@ -1414,6 +1418,7 @@ export type TeamsMeetingNudgeStatus =
   | "logged"
   | "dismissed"
   | "muted"
+  | "retryable"
   | "failed";
 
 /**

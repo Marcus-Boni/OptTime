@@ -42,6 +42,7 @@ export type SaveTeamsSettingsPayload = z.infer<typeof saveTeamsSettingsSchema>;
 export const saveTeamsPreferencesSchema = z.object({
   teamsStatusSyncEnabled: z.boolean().optional(),
   eveningDigestEnabled: z.boolean().optional(),
+  teamsAutomaticMessagesEnabled: z.boolean().optional(),
   teamsMeetingNudgeEnabled: z.boolean().optional(),
   /** undefined = keep, null = clear, string = replace. */
   teamsWebhookUrl: z
