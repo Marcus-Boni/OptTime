@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth";
 import {
   adjustedWeeklyCapacityMinutes,
   countWeekdayHolidaysInRange,
+  weeklyTimesheetTargetMinutes,
 } from "@/lib/capacity";
 import { db } from "@/lib/db";
 import { timeEntry, timesheet, user } from "@/lib/db/schema";
@@ -101,6 +102,21 @@ export async function GET(req: Request): Promise<Response> {
           adjustedWeeklyCapacityMinutes(weeklyCapacity, weekdayHolidayCount) /
             60,
         );
+        const targetMinutes =
+          ts.periodType === "weekly"
+            ? weeklyTimesheetTargetMinutes(
+                weeklyCapacity,
+                start,
+                end,
+                weekdayHolidayCount,
+              )
+            : null;
+        const periodSummary = {
+          weeklyCapacity: periodWeeklyCapacity,
+          targetMinutes,
+          periodStart: start,
+          periodEnd: end,
+        };
 
         if (ts.status === "open" || ts.status === "rejected") {
           const result = await db
@@ -126,17 +142,13 @@ export async function GET(req: Request): Promise<Response> {
             ...ts,
             totalMinutes: Number(result[0]?.totalMinutes || 0),
             billableMinutes: Number(result[0]?.billableMinutes || 0),
-            weeklyCapacity: periodWeeklyCapacity,
-            periodStart: start,
-            periodEnd: end,
+            ...periodSummary,
           };
         }
 
         return {
           ...ts,
-          weeklyCapacity: periodWeeklyCapacity,
-          periodStart: start,
-          periodEnd: end,
+          ...periodSummary,
         };
       }),
     );

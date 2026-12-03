@@ -6,21 +6,26 @@ import { cn, formatDuration } from "@/lib/utils";
 
 interface WeekProgressBarProps {
   totalMinutes: number;
-  /** Em horas, conforme a capacidade semanal do perfil. */
-  weeklyCapacity: number;
+  targetMinutes: number | null;
   className?: string;
 }
 
 export function WeekProgressBar({
   totalMinutes,
-  weeklyCapacity,
+  targetMinutes,
   className,
 }: WeekProgressBarProps) {
-  if (!weeklyCapacity || weeklyCapacity <= 0) return null;
+  if (targetMinutes === null) return null;
+  if (targetMinutes === 0) {
+    return (
+      <p className={cn("text-xs text-muted-foreground", className)}>
+        Sem meta no período por falta de dias úteis.
+      </p>
+    );
+  }
 
-  const capacityMinutes = weeklyCapacity * 60;
-  const percentage = Math.min((totalMinutes / capacityMinutes) * 100, 100);
-  const isOver = totalMinutes > capacityMinutes;
+  const percentage = Math.min((totalMinutes / targetMinutes) * 100, 100);
+  const isOver = totalMinutes > targetMinutes;
   const isComplete = !isOver && percentage === 100;
 
   const progressClass = cn(
@@ -34,9 +39,9 @@ export function WeekProgressBar({
 
   return (
     <div className={cn("space-y-1.5", className)}>
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-xs text-muted-foreground">
-          {formatDuration(totalMinutes)} de {weeklyCapacity}h
+          Meta do período · {formatDuration(targetMinutes)}
         </span>
         {isOver && (
           <Badge
@@ -47,7 +52,11 @@ export function WeekProgressBar({
           </Badge>
         )}
       </div>
-      <Progress value={percentage} className={progressClass} />
+      <Progress
+        aria-label="Progresso da meta do período"
+        value={percentage}
+        className={progressClass}
+      />
     </div>
   );
 }

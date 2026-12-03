@@ -287,7 +287,8 @@ async function verifyTimeEntryMutations(
     const { PATCH: entryPatch, DELETE: entryDelete } = await import(
       "@/app/api/time-entries/[id]/route"
     );
-    const { PATCH: changeTimesheet } = await import(
+    const { GET: listTimesheets } = await import("@/app/api/timesheets/route");
+    const { GET: getTimesheet, PATCH: changeTimesheet } = await import(
       "@/app/api/timesheets/[id]/route"
     );
     const { executeAction, ExecutionError } = await import(
@@ -329,6 +330,62 @@ async function verifyTimeEntryMutations(
       assert.equal(req.method, "DELETE");
       return entryDelete(req, context);
     };
+
+    const capacityOwner = await makeUser("split-target", {
+      weeklyCapacity: 36,
+    });
+    const capacityCookie = await makeSessionCookie(capacityOwner.id);
+    const splitTargets = [
+      { date: "2026-11-30", targetMinutes: 432 },
+      { date: "2026-12-01", targetMinutes: 1_728 },
+    ].map((fixture) => ({
+      ...fixture,
+      id: crypto.randomUUID(),
+      period: getTimesheetPeriodForDate(fixture.date),
+    }));
+    await db.insert(timesheet).values(
+      splitTargets.map(({ id, period }) => ({
+        id,
+        period,
+        userId: capacityOwner.id,
+      })),
+    );
+    await db.insert(timeEntry).values(
+      splitTargets.map(({ date }) => ({
+        id: crypto.randomUUID(),
+        userId: capacityOwner.id,
+        projectId: project.id,
+        description: "Apontamento para testar a meta do período",
+        date,
+        duration: 60,
+      })),
+    );
+    const list = await listTimesheets(
+      new Request(`${origin}/api/timesheets`, {
+        headers: { Cookie: capacityCookie },
+      }),
+    );
+    assert.equal(list.status, 200);
+    const {
+      timesheets: listed,
+    }: { timesheets: { id: string; targetMinutes: number }[] } =
+      await list.json();
+    for (const { id, targetMinutes } of splitTargets) {
+      assert.equal(
+        listed.find((sheet) => sheet.id === id)?.targetMinutes,
+        targetMinutes,
+      );
+      const detail = await getTimesheet(
+        new Request(`${origin}/api/timesheets/${id}`, {
+          headers: { Cookie: adminCookie },
+        }),
+        { params: Promise.resolve({ id }) },
+      );
+      assert.equal(detail.status, 200);
+      const { timesheet: sheet } = await detail.json();
+      assert.equal(sheet.targetMinutes, targetMinutes);
+      assert.equal(sheet.totalMinutes, 60);
+    }
 
     async function callMcp(
       name: string,

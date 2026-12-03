@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { weeklyCapacityMinutes } from "@/lib/capacity";
 import {
   dispatchCelebration,
   readCelebration,
@@ -30,6 +29,8 @@ export interface Timesheet {
   createdAt: string;
   updatedAt: string;
   weeklyCapacity: number;
+  /** Supplied by the list and detail endpoints for weekly periods, in minutes. */
+  targetMinutes?: number | null;
   periodStart: string;
   periodEnd: string;
   approver?: { id: string; name: string } | null;
@@ -73,14 +74,6 @@ export interface TimesheetEntry {
 
 export interface TimesheetDetail extends Timesheet {
   entries: TimesheetEntry[];
-}
-
-export function getTimesheetWeeklyTargetMinutes(
-  timesheet: Pick<Timesheet, "periodType" | "weeklyCapacity">,
-): number | null {
-  if (timesheet.periodType !== "weekly") return null;
-
-  return weeklyCapacityMinutes(timesheet.weeklyCapacity);
 }
 
 export function useTimesheets(

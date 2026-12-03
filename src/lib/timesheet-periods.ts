@@ -186,11 +186,16 @@ export function getTimesheetPeriodLabel(
   }
 }
 
-/** Short competence label of a split segment, e.g. `set` — empty otherwise. */
-export function getPeriodCompetenceLabel(period: string): string {
+/** Localized month of a split segment, or an empty string for a complete week. */
+export function getPeriodCompetenceLabel(
+  period: string,
+  monthFormat: "MMM" | "MMMM" = "MMM",
+): string {
   const competence = getPeriodCompetence(period);
   if (!competence) return "";
-  return format(parseLocalDate(`${competence}-01`), "MMM", { locale: ptBR });
+  return format(parseLocalDate(`${competence}-01`), monthFormat, {
+    locale: ptBR,
+  });
 }
 
 /**

@@ -1,6 +1,6 @@
 "use client";
 
-import { eachDayOfInterval, format, getISOWeek } from "date-fns";
+import { eachDayOfInterval, format } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { motion } from "framer-motion";
 import {
@@ -62,15 +62,13 @@ import {
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  getTimesheetWeeklyTargetMinutes,
-  useTimesheetDetail,
-} from "@/hooks/use-timesheets";
+import { useTimesheetDetail } from "@/hooks/use-timesheets";
 import { useSession } from "@/lib/auth-client";
 import {
+  getPeriodCompetenceLabel,
+  getTimesheetPeriodForDate,
   getTimesheetPeriodLabel,
   isPeriodOpenAfter,
-  isSplitPeriod,
 } from "@/lib/timesheet-periods";
 import { isTimesheetSubmittableStatus } from "@/lib/timesheet-status";
 import { todayInAppTimeZone } from "@/lib/timezone";
@@ -177,6 +175,11 @@ function parsePeriodLabel(period: string, periodType = "weekly"): string {
 }
 
 function formatRangeLabel(start: string, end: string): string {
+  if (start === end) {
+    return format(parseLocalDate(start), "d 'de' MMMM 'de' yyyy", {
+      locale: ptBR,
+    });
+  }
   return `${format(parseLocalDate(start), "dd MMM", { locale: ptBR })} - ${format(parseLocalDate(end), "dd MMM yyyy", { locale: ptBR })}`;
 }
 
@@ -348,18 +351,17 @@ export default function TimesheetDetailPage() {
     0,
   );
   const workedDays = days.filter((day) => day.totalMinutes > 0).length;
-  const weeklyTargetMinutes = getTimesheetWeeklyTargetMinutes(timesheet);
-  const utilization = weeklyTargetMinutes
-    ? Math.min((timesheet.totalMinutes / weeklyTargetMinutes) * 100, 100)
+  const targetMinutes = timesheet.targetMinutes ?? null;
+  const utilization = targetMinutes
+    ? Math.min((timesheet.totalMinutes / targetMinutes) * 100, 100)
     : null;
-  const remainingMinutes = weeklyTargetMinutes
-    ? Math.max(weeklyTargetMinutes - timesheet.totalMinutes, 0)
-    : null;
-  const weeklyTargetLabel = weeklyTargetMinutes
-    ? formatDuration(weeklyTargetMinutes)
-    : null;
-  const currentWeek = `${format(new Date(), "yyyy")}-W${getISOWeek(new Date()).toString().padStart(2, "0")}`;
-  const isCurrentWeek = timesheet.period === currentWeek;
+  const remainingMinutes = Math.max(
+    (targetMinutes ?? 0) - timesheet.totalMinutes,
+    0,
+  );
+  const currentPeriod = getTimesheetPeriodForDate(todayInAppTimeZone());
+  const isCurrentWeek = timesheet.period === currentPeriod;
+  const closingMonth = getPeriodCompetenceLabel(timesheet.period, "MMMM");
   const user = session?.user as { role?: string } | undefined;
   const isOwner = timesheet?.userId === session?.user?.id;
   const isManagerOrAdmin = user?.role === "admin" || user?.role === "manager";
@@ -514,12 +516,12 @@ export default function TimesheetDetailPage() {
                       Semana atual
                     </Badge>
                   )}
-                  {isSplitPeriod(timesheet.period) && (
+                  {closingMonth && (
                     <Badge
                       variant="outline"
-                      className="rounded-full border-blue-500/30 bg-blue-500/10 text-blue-500 text-xs"
+                      className="rounded-full border-blue-500/30 bg-blue-500/10 text-blue-700 text-xs dark:text-blue-400"
                     >
-                      Semana fracionada
+                      Fechamento de {closingMonth}
                     </Badge>
                   )}
                 </div>
@@ -674,24 +676,30 @@ export default function TimesheetDetailPage() {
 
         <Card className="border-border/50 bg-card/70">
           <CardHeader className="gap-1">
-            <CardDescription>Meta semanal</CardDescription>
+            <CardDescription>Meta do período</CardDescription>
             <CardTitle className="font-mono text-2xl">
-              {weeklyTargetLabel ?? "-"}
+              {targetMinutes ? formatDuration(targetMinutes) : "Sem meta"}
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
             {utilization !== null ? (
               <>
-                <Progress value={utilization} className="h-2" />
+                <Progress
+                  aria-label="Progresso da meta do período"
+                  value={utilization}
+                  className="h-2"
+                />
                 <p className="text-sm text-muted-foreground">
                   {remainingMinutes === 0
-                    ? "Meta atingida para a semana."
-                    : `${formatDuration(remainingMinutes ?? 0)} restantes para ${weeklyTargetLabel}.`}
+                    ? "Meta atingida para o período."
+                    : `Faltam ${formatDuration(remainingMinutes)} para a meta.`}
                 </p>
               </>
             ) : (
               <p className="text-sm text-muted-foreground">
-                Meta não aplicável para este tipo de período.
+                {targetMinutes === 0
+                  ? "Este período não tem dias úteis."
+                  : "Meta não aplicável para este tipo de período."}
               </p>
             )}
           </CardContent>

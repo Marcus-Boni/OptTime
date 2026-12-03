@@ -9,6 +9,7 @@ import { syncCompletedWorkToAzDO } from "@/lib/azure-devops/sync";
 import {
   adjustedWeeklyCapacityMinutes,
   countWeekdayHolidaysInRange,
+  weeklyTimesheetTargetMinutes,
 } from "@/lib/capacity";
 import { db } from "@/lib/db";
 import { timeEntry, timesheet } from "@/lib/db/schema";
@@ -107,6 +108,7 @@ export async function GET(
 
     const { start, end } = getPeriodRange(ts.period, ts.periodType);
     const holidays = await getHolidaysInRange(start, end);
+    const weeklyCapacity = ts.user?.weeklyCapacity;
     const weekdayHolidayCount =
       ts.periodType === "weekly"
         ? countWeekdayHolidaysInRange(
@@ -116,11 +118,17 @@ export async function GET(
           )
         : 0;
     const adjustedWeeklyCapacityHours = Math.round(
-      adjustedWeeklyCapacityMinutes(
-        ts.user?.weeklyCapacity ?? 40,
-        weekdayHolidayCount,
-      ) / 60,
+      adjustedWeeklyCapacityMinutes(weeklyCapacity, weekdayHolidayCount) / 60,
     );
+    const targetMinutes =
+      ts.periodType === "weekly"
+        ? weeklyTimesheetTargetMinutes(
+            weeklyCapacity,
+            start,
+            end,
+            weekdayHolidayCount,
+          )
+        : null;
 
     if (ts.status === "open" || ts.status === "rejected") {
       const result = await db
@@ -160,7 +168,11 @@ export async function GET(
     }
 
     return Response.json({
-      timesheet: { ...ts, weeklyCapacity: adjustedWeeklyCapacityHours },
+      timesheet: {
+        ...ts,
+        weeklyCapacity: adjustedWeeklyCapacityHours,
+        targetMinutes,
+      },
     });
   } catch (error) {
     console.error("[GET /api/timesheets/:id]:", error);

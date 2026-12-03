@@ -1,34 +1,11 @@
 import { buildCapacityData } from "@/hooks/use-capacity";
 import { getReconstructDayCacheKey } from "@/hooks/use-reconstruct-day";
-import { getTimesheetWeeklyTargetMinutes } from "@/hooks/use-timesheets";
 import { getWeeklyDigestCacheKey } from "@/hooks/use-weekly-digest";
 
 function assert(condition: boolean, message: string): void {
   if (!condition) {
     throw new Error(message);
   }
-}
-
-function verifyTimesheetOwnerCapacity(): void {
-  const weeklyTarget = getTimesheetWeeklyTargetMinutes({
-    periodType: "weekly",
-    weeklyCapacity: 30,
-  });
-
-  assert(
-    weeklyTarget === 30 * 60,
-    "weekly timesheet detail must use the owner's configured 30h capacity",
-  );
-
-  const monthlyTarget = getTimesheetWeeklyTargetMinutes({
-    periodType: "monthly",
-    weeklyCapacity: 30,
-  });
-
-  assert(
-    monthlyTarget === null,
-    "non-weekly timesheets must not show a weekly capacity target",
-  );
 }
 
 function verifyCapacityHookUsesProvidedCapacity(): void {
@@ -116,7 +93,6 @@ function verifyAiCacheKeysIncludeCapacity(): void {
   );
 }
 
-verifyTimesheetOwnerCapacity();
 verifyCapacityHookUsesProvidedCapacity();
 verifyAiCacheKeysIncludeCapacity();
 

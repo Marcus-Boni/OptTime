@@ -8,6 +8,7 @@ import {
   overworkDayThresholdMinutes,
   sustainableWeeklyThresholdMinutes,
   weeklyCapacityMinutes,
+  weeklyTimesheetTargetMinutes,
 } from "@/lib/capacity";
 import { computeWeekSignals } from "@/lib/gamification/week-signals";
 import {
@@ -15,6 +16,7 @@ import {
   buildVilaVelhaHolidays,
   computeEasterSunday,
 } from "@/lib/holidays";
+import { getWeekSegments } from "@/lib/timesheet-periods";
 
 function entry(date: string, duration: number) {
   return {
@@ -120,6 +122,30 @@ assert.equal(
 assert.equal(adjustedWeeklyCapacityMinutes(40, 1), 32 * 60);
 assert.equal(adjustedDailyTargetMinutes(40, "2026-11-02", finadosSet), 0);
 assert.equal(adjustedDailyTargetMinutes(40, "2026-11-03", finadosSet), 8 * 60);
+
+const week49 = getWeekSegments("2026-W49");
+const splitTargets = (weeklyCapacity: number, holidays: string[]): number[] =>
+  week49.map(({ start, end }) =>
+    weeklyTimesheetTargetMinutes(
+      weeklyCapacity,
+      start,
+      end,
+      countWeekdayHolidaysInRange(start, end, holidays),
+    ),
+  );
+
+assert.deepEqual(splitTargets(40, []), [480, 1_920]);
+assert.deepEqual(splitTargets(36, []), [432, 1_728]);
+assert.deepEqual(splitTargets(40, ["2026-12-01", "2026-12-06"]), [480, 1_440]);
+assert.deepEqual(splitTargets(40, ["2026-11-30"]), [0, 1_920]);
+assert.equal(
+  weeklyTimesheetTargetMinutes(30, "2026-11-23", "2026-11-29", 0),
+  1_800,
+);
+assert.equal(
+  weeklyTimesheetTargetMinutes(40, "2026-08-01", "2026-08-02", 0),
+  0,
+);
 
 const finadosWeekSignals = computeWeekSignals(
   "2026-W45",

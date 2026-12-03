@@ -23,11 +23,12 @@ import {
 import { type Timesheet, useTimesheets } from "@/hooks/use-timesheets";
 import { useSession } from "@/lib/auth-client";
 import {
+  getPeriodCompetenceLabel,
   getTimesheetPeriodForDate,
   getTimesheetPeriodLabel,
-  isSplitPeriod,
 } from "@/lib/timesheet-periods";
 import { isTimesheetSubmittableStatus } from "@/lib/timesheet-status";
+import { todayInAppTimeZone } from "@/lib/timezone";
 import { formatDuration, parseLocalDate } from "@/lib/utils";
 
 // ─── Animation variants ───────────────────────────────────────────────────────
@@ -49,11 +50,29 @@ function formatPeriodLabel(period: string, periodType = "weekly"): string {
 
 function formatDateRange(start: string, end: string): string {
   const startDate = parseLocalDate(start);
+  if (start === end) {
+    return format(startDate, "d 'de' MMMM 'de' yyyy", { locale: ptBR });
+  }
+
   const endDate = parseLocalDate(end);
   return `${format(startDate, "d MMM", { locale: ptBR })} – ${format(endDate, "d MMM yyyy", { locale: ptBR })}`;
 }
 
 // ─── Sub-components ───────────────────────────────────────────────────────────
+
+function MonthClosingBadge({ period }: { period: string }) {
+  const month = getPeriodCompetenceLabel(period, "MMMM");
+  if (!month) return null;
+
+  return (
+    <Badge
+      variant="outline"
+      className="rounded-full border-blue-500/30 bg-blue-500/10 text-[10px] text-blue-700 dark:text-blue-400"
+    >
+      Fechamento de {month}
+    </Badge>
+  );
+}
 
 function SubmitButton({
   ts,
@@ -128,8 +147,8 @@ function CurrentWeekCard({
   return (
     <Card className="border-brand-500/40 bg-brand-500/5 backdrop-blur">
       <CardContent className="py-4">
-        <div className="flex items-start gap-4">
-          <div className="min-w-0 flex-1 space-y-3">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
+          <div className="min-w-0 space-y-3 sm:flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <p className="text-sm font-semibold text-foreground">
                 {formatPeriodLabel(ts.period, ts.periodType)}
@@ -138,14 +157,7 @@ function CurrentWeekCard({
               <Badge className="bg-brand-500 text-white text-xs">
                 Semana atual
               </Badge>
-              {isSplitPeriod(ts.period) && (
-                <Badge
-                  variant="outline"
-                  className="rounded-full border-blue-500/30 bg-blue-500/10 text-blue-500 text-[10px]"
-                >
-                  Semana fracionada
-                </Badge>
-              )}
+              <MonthClosingBadge period={ts.period} />
             </div>
 
             <p className="text-xs text-muted-foreground">
@@ -155,7 +167,7 @@ function CurrentWeekCard({
             {(ts.status === "open" || ts.status === "rejected") && (
               <WeekProgressBar
                 totalMinutes={ts.totalMinutes}
-                weeklyCapacity={ts.weeklyCapacity}
+                targetMinutes={ts.targetMinutes ?? null}
               />
             )}
 
@@ -215,21 +227,14 @@ function PendingTimesheetCard({
   return (
     <Card className="border-border/40 bg-card/80 backdrop-blur transition-colors hover:border-border/60">
       <CardContent className="py-4">
-        <div className="flex items-start gap-4">
-          <div className="min-w-0 flex-1 space-y-2">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
+          <div className="min-w-0 space-y-2 sm:flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <p className="text-sm font-medium text-foreground">
                 {formatPeriodLabel(ts.period, ts.periodType)}
               </p>
               <TimesheetStatusBadge status={ts.status} />
-              {isSplitPeriod(ts.period) && (
-                <Badge
-                  variant="outline"
-                  className="rounded-full border-blue-500/30 bg-blue-500/10 text-blue-500 text-[10px]"
-                >
-                  Semana fracionada
-                </Badge>
-              )}
+              <MonthClosingBadge period={ts.period} />
             </div>
 
             <p className="text-xs text-muted-foreground">
@@ -238,7 +243,7 @@ function PendingTimesheetCard({
 
             <WeekProgressBar
               totalMinutes={ts.totalMinutes}
-              weeklyCapacity={ts.weeklyCapacity}
+              targetMinutes={ts.targetMinutes ?? null}
             />
 
             {ts.rejectionReason && (
@@ -295,14 +300,7 @@ function HistoryTimesheetCard({
               {formatPeriodLabel(ts.period, ts.periodType)}
             </p>
             <TimesheetStatusBadge status={ts.status} />
-            {isSplitPeriod(ts.period) && (
-              <Badge
-                variant="outline"
-                className="rounded-full border-blue-500/30 bg-blue-500/10 text-blue-500 text-[10px]"
-              >
-                Semana fracionada
-              </Badge>
-            )}
+            <MonthClosingBadge period={ts.period} />
           </div>
           <p className="mt-0.5 text-xs text-muted-foreground">
             {formatDateRange(ts.periodStart, ts.periodEnd)} ·{" "}
@@ -358,7 +356,7 @@ export function TimesheetsView() {
   const [visibleHistoryCount, setVisibleHistoryCount] = useState(10);
 
   const currentPeriod = useMemo(() => {
-    return getTimesheetPeriodForDate(new Date());
+    return getTimesheetPeriodForDate(todayInAppTimeZone());
   }, []);
 
   const currentWeekTs = timesheets.find((ts) => ts.period === currentPeriod);
@@ -441,14 +439,14 @@ export function TimesheetsView() {
       >
         <motion.div
           variants={itemVariants}
-          className="flex items-center justify-between"
+          className="flex items-start justify-between gap-3"
         >
           <div>
             <h2 className="text-lg font-semibold text-foreground">
               Visão das Semanas
             </h2>
             <p className="text-sm text-muted-foreground">
-              Acompanhe o painel detalhado de semanas e as submetações.
+              Na virada do mês, cada trecho da semana tem sua própria submissão.
             </p>
           </div>
           <Button

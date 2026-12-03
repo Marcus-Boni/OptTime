@@ -1,4 +1,6 @@
+import { eachDayOfInterval, isWeekend } from "date-fns";
 import { DEFAULT_WORKING_DAYS_PER_WEEK } from "@/lib/collaboration/mailbox";
+import { parseLocalDate } from "@/lib/utils";
 
 export const DEFAULT_WEEKLY_CAPACITY_HOURS = 40;
 export const INCOMPLETE_DAY_TARGET_RATIO = 0.75;
@@ -101,6 +103,22 @@ export function adjustedWeeklyCapacityMinutes(
 
   const dailyBase = dailyTargetMinutes(weeklyCapacityHours, workingDaysPerWeek);
   return Math.max(0, baseWeekly - safeHolidays * dailyBase);
+}
+
+/** Capacity for the days belonging to a weekly timesheet's date range. */
+export function weeklyTimesheetTargetMinutes(
+  weeklyCapacityHours: number | null | undefined,
+  start: string,
+  end: string,
+  weekdayHolidayCount: number,
+): number {
+  const weekdays = eachDayOfInterval({
+    start: parseLocalDate(start),
+    end: parseLocalDate(end),
+  }).filter((day) => !isWeekend(day)).length;
+  const workingDays = Math.max(0, weekdays - weekdayHolidayCount);
+
+  return dailyTargetMinutes(weeklyCapacityHours) * workingDays;
 }
 
 export function adjustedDailyTargetMinutes(
