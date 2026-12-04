@@ -6,9 +6,11 @@ import {
   AtSign,
   AudioLines,
   Hash,
+  ListPlus,
   Loader2,
   Mic,
   MicOff,
+  Paperclip,
   SlashSquare,
   Square,
 } from "lucide-react";
@@ -22,11 +24,20 @@ import {
 } from "react";
 import { toast } from "sonner";
 import { AiContextMeter } from "@/components/ai/AiContextMeter";
+import {
+  Attachment,
+  AttachmentInfo,
+  AttachmentPreview,
+  AttachmentRemove,
+  Attachments,
+} from "@/components/ai/Attachments";
+import { FileUploadTrigger } from "@/components/ai/FileUpload";
 import { Button } from "@/components/ui/button";
 import { ActionTooltip } from "@/components/ui/tooltip";
 import { useAudioLevel } from "@/hooks/use-audio-level";
 import { useSpeechRecognition } from "@/hooks/use-speech-recognition";
 import type { AppRole } from "@/lib/access-control";
+import type { PendingAttachment } from "@/lib/ai/attachments";
 import type { OperatorInputMode } from "@/lib/ai/operator/types";
 import { playEarcon } from "@/lib/sound/sound-effects";
 import { cn } from "@/lib/utils";
@@ -82,6 +93,13 @@ const SLASH_COMMANDS: SlashCommand[] = [
     command: "/projetos",
     description: "Projetos em que posso lançar",
     prompt: "Quais são meus projetos ativos?",
+    group: "Consultar",
+  },
+  {
+    command: "/painel",
+    description: "Gerar painel visual interativo da semana",
+    prompt:
+      "Monte um painel visual comparando minhas horas desta semana por projeto e por dia, com gráfico e indicadores.",
     group: "Consultar",
   },
   {
@@ -278,6 +296,14 @@ export interface ChatComposerProps {
   onSend: (text: string, inputMode?: OperatorInputMode) => void;
   onStop: () => void;
   onClear: () => void;
+  /** Starts a fresh conversation thread without deleting the current one. */
+  onNewThread?: () => void;
+  /** Pending files attached to the next message. */
+  attachments?: PendingAttachment[];
+  /** Invoked when files are pasted directly into the composer. */
+  onAddFiles?: (files: File[]) => void;
+  /** Removes a pending attachment by id. */
+  onRemoveAttachment?: (id: string) => void;
   /** Fullscreen gets a roomier composer. */
   variant?: "docked" | "fullscreen";
   /** Locale used for dictation, from the operator settings. */
@@ -297,6 +323,10 @@ export function ChatComposer({
   onSend,
   onStop,
   onClear,
+  onNewThread,
+  attachments = [],
+  onAddFiles,
+  onRemoveAttachment,
   variant = "docked",
   voiceLocale = "pt-BR",
   onOpenVoiceMode,
@@ -541,9 +571,25 @@ export function ChatComposer({
     }
   }, [speech.errorMessage]);
 
+  const hasReadyAttachments = useMemo(
+    () => attachments.some((item) => item.status === "ready"),
+    [attachments],
+  );
+  const hasProcessingAttachments = useMemo(
+    () => attachments.some((item) => item.status === "processing"),
+    [attachments],
+  );
+  const canSubmit =
+    !hasProcessingAttachments &&
+    (value.trim().length > 0 || hasReadyAttachments);
+
   function submit(text: string) {
     const trimmed = text.trim();
-    if (!trimmed) return;
+    if (hasProcessingAttachments) {
+      toast.info("Aguarde o processamento do arquivo anexado.");
+      return;
+    }
+    if (!trimmed && !hasReadyAttachments) return;
 
     acceptsDictationRef.current = false;
     if (speech.isListening) speech.stop();
@@ -553,6 +599,15 @@ export function ChatComposer({
     dictationBaseRef.current = "";
     setIsPaletteForced(false);
     updateValue("");
+  }
+
+  function handlePaste(event: React.ClipboardEvent<HTMLTextAreaElement>): void {
+    if (!onAddFiles) return;
+    const clipboardFiles = Array.from(event.clipboardData?.files ?? []);
+    if (clipboardFiles.length === 0) return;
+
+    event.preventDefault();
+    onAddFiles(clipboardFiles);
   }
 
   function applyCommand(command: SlashCommand) {
@@ -911,6 +966,28 @@ export function ChatComposer({
           isFullscreen && "mx-auto w-full max-w-3xl",
         )}
       >
+        {attachments.length > 0 && (
+          <div className="mb-1.5 px-1">
+            <Attachments variant="inline">
+              {attachments.map((file) => (
+                <Attachment
+                  key={file.id}
+                  data={file}
+                  onRemove={
+                    onRemoveAttachment
+                      ? () => onRemoveAttachment(file.id)
+                      : undefined
+                  }
+                >
+                  <AttachmentPreview />
+                  <AttachmentInfo />
+                  <AttachmentRemove />
+                </Attachment>
+              ))}
+            </Attachments>
+          </div>
+        )}
+
         <label htmlFor="timebot-composer" className="sr-only">
           Mensagem para o TimeBot
         </label>
@@ -923,17 +1000,19 @@ export function ChatComposer({
             if (speech.isListening) speech.stop();
             updateValue(event.target.value);
           }}
+          onPaste={handlePaste}
           onKeyDown={handleKeyDown}
           placeholder={
             speech.isListening
               ? "Fale agora — sua voz está sendo transcrita em tempo real..."
-              : isFullscreen
-                ? "Pergunte algo, use / para comandos, @ para projetos ou # para work items"
-                : "Pergunte algo ou use /, @ e #..."
+              : isStreaming
+                ? "Continue digitando para colocar a próxima pergunta na fila..."
+                : isFullscreen
+                  ? "Pergunte algo, cole um print, solte uma planilha ou use /, @ e #"
+                  : "Pergunte algo, anexe arquivo ou use /, @ e #..."
           }
           rows={1}
           maxLength={MAX_LENGTH}
-          aria-describedby="timebot-composer-hint"
           className={cn(
             "min-h-[36px] w-full resize-none bg-transparent px-2 py-1 text-foreground leading-relaxed placeholder:text-neutral-400 focus:outline-none dark:placeholder:text-neutral-500",
             isFullscreen ? "text-sm" : "text-xs",
@@ -941,13 +1020,45 @@ export function ChatComposer({
           style={{ maxHeight: MAX_TEXTAREA_HEIGHT }}
         />
 
-        {/* Bottom prompt toolbar (KokonutUI ai-prompt + ai-context-meter) */}
-        <div className="mt-1.5 flex items-center justify-between gap-2 border-black/[0.05] border-t pt-1.5 dark:border-white/[0.06]">
+        {/* Bottom prompt toolbar (KokonutUI ai-prompt + ai-context-meter + prompt-kit FileUploadTrigger) */}
+        <div
+          data-tour="timebot-composer-tools"
+          className="mt-1.5 flex items-center justify-between gap-2 border-black/[0.05] border-t pt-1.5 dark:border-white/[0.06]"
+        >
           <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
             {speech.isListening ? (
               <InlineDictationWaveform active={speech.isListening} />
             ) : (
               <>
+                {onAddFiles && (
+                  <ActionTooltip
+                    label="Anexar imagem, planilha ou arquivo"
+                    shortcut="Ctrl+V"
+                    side="top"
+                  >
+                    <FileUploadTrigger
+                      data-tour="timebot-composer-attach"
+                      aria-label="Anexar imagem, planilha ou arquivo"
+                      className={cn(
+                        "inline-flex h-7 shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-lg font-medium text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/50",
+                        isFullscreen ? "px-2" : "w-7",
+                        attachments.length > 0
+                          ? "bg-orange-500/15 text-orange-600 dark:text-orange-300"
+                          : "text-neutral-500 hover:bg-neutral-200/70 hover:text-foreground dark:text-neutral-400 dark:hover:bg-white/10",
+                      )}
+                    >
+                      <Paperclip className="h-3.5 w-3.5" aria-hidden="true" />
+                      {isFullscreen && (
+                        <span>
+                          {attachments.length > 0
+                            ? `Anexos (${attachments.length})`
+                            : "Anexar"}
+                        </span>
+                      )}
+                    </FileUploadTrigger>
+                  </ActionTooltip>
+                )}
+
                 <ActionTooltip label="Comandos rápidos" shortcut="/" side="top">
                   <button
                     type="button"
@@ -1024,6 +1135,8 @@ export function ChatComposer({
                   messageCount={messageCount}
                   conversationChars={conversationChars}
                   draftChars={value.length}
+                  showLabel={isFullscreen}
+                  onNewThread={onNewThread}
                   onCompact={messageCount > 0 ? onClear : undefined}
                 />
 
@@ -1099,21 +1212,39 @@ export function ChatComposer({
             )}
 
             {isStreaming ? (
-              <ActionTooltip label="Parar geração da resposta" side="top">
-                <Button
-                  type="button"
-                  size="icon"
-                  onClick={onStop}
-                  aria-label="Parar geração da resposta"
-                  className="relative h-8 w-8 shrink-0 cursor-pointer rounded-xl border border-orange-500/30 bg-neutral-800 text-white transition-all hover:bg-neutral-700 dark:bg-neutral-700 dark:hover:bg-neutral-600"
-                >
-                  <span className="pointer-events-none absolute inset-0 animate-pulse rounded-xl bg-orange-500/15 motion-reduce:animate-none" />
-                  <Square
-                    className="relative z-10 h-3.5 w-3.5 fill-current text-orange-400"
-                    aria-hidden="true"
-                  />
-                </Button>
-              </ActionTooltip>
+              <>
+                {canSubmit && (
+                  <ActionTooltip
+                    label="Adicionar à fila (envia ao concluir)"
+                    shortcut="Enter"
+                    side="top"
+                  >
+                    <Button
+                      type="submit"
+                      size="icon"
+                      aria-label="Adicionar mensagem à fila"
+                      className="h-8 w-8 shrink-0 cursor-pointer rounded-xl bg-orange-500 text-white transition-all hover:bg-orange-600"
+                    >
+                      <ListPlus className="h-4 w-4" aria-hidden="true" />
+                    </Button>
+                  </ActionTooltip>
+                )}
+                <ActionTooltip label="Parar geração da resposta" side="top">
+                  <Button
+                    type="button"
+                    size="icon"
+                    onClick={onStop}
+                    aria-label="Parar geração da resposta"
+                    className="relative h-8 w-8 shrink-0 cursor-pointer rounded-xl border border-orange-500/30 bg-neutral-800 text-white transition-all hover:bg-neutral-700 dark:bg-neutral-700 dark:hover:bg-neutral-600"
+                  >
+                    <span className="pointer-events-none absolute inset-0 animate-pulse rounded-xl bg-orange-500/15 motion-reduce:animate-none" />
+                    <Square
+                      className="relative z-10 h-3.5 w-3.5 fill-current text-orange-400"
+                      aria-hidden="true"
+                    />
+                  </Button>
+                </ActionTooltip>
+              </>
             ) : (
               <ActionTooltip
                 label="Enviar mensagem"
@@ -1123,7 +1254,7 @@ export function ChatComposer({
                 <Button
                   type="submit"
                   size="icon"
-                  disabled={!value.trim()}
+                  disabled={!canSubmit}
                   aria-label="Enviar mensagem"
                   className="h-8 w-8 shrink-0 cursor-pointer rounded-xl bg-orange-500 text-white transition-all hover:bg-orange-600 hover:shadow-md hover:shadow-orange-500/25 disabled:opacity-35 disabled:shadow-none"
                 >
@@ -1134,21 +1265,6 @@ export function ChatComposer({
           </div>
         </div>
       </form>
-
-      <div
-        id="timebot-composer-hint"
-        className={cn(
-          "mt-1.5 flex items-center justify-center gap-2 text-[10px] text-neutral-400 dark:text-neutral-500",
-          isFullscreen && "mx-auto max-w-3xl",
-        )}
-      >
-        <span>
-          <kbd className="font-mono">Enter</kbd> envia ·{" "}
-          <kbd className="font-mono">/</kbd> comandos ·{" "}
-          <kbd className="font-mono">@</kbd> projetos ·{" "}
-          <kbd className="font-mono">#</kbd> work items
-        </span>
-      </div>
     </div>
   );
 }

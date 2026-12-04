@@ -95,6 +95,7 @@ ancoram no atributo `data-tour`, que é um **contrato público** do componente.
 | `header-voice`, `header-digest`, `header-shortcuts`, `header-help` | `layout/header.tsx`        |
 | `header-changelog`                                            | `layout/ChangelogHeaderButton.tsx` |
 | `timebot-launcher`                                            | `ai/TimeBotWidget.tsx`          |
+| `timebot-composer-attach`, `timebot-composer-tools`           | `ai/ChatComposer.tsx`           |
 | `dashboard-hero`                                              | `dashboard/dashboard-client.tsx` |
 | `onboarding-hub`, `onboarding-checklist`                      | hub `/dashboard/onboarding` + `OnboardingChecklist.tsx` |
 | `time-view-tabs`, `time-fill-day`, `time-workspace`           | `time/time-client.tsx`          |
@@ -106,6 +107,7 @@ ancoram no atributo `data-tour`, que é um **contrato público** do componente.
 | `my-time-ledger`, `my-time-shape`, `my-time-people`, `my-time-rituals`, `my-time-projects`, `my-time-activity` | `collaboration/my-time/*` (dentro das abas) |
 | `hq-tabs`, `hq-tab-radar`, `hq-tab-capacity`, `hq-tab-approvals`, `hq-tab-portal` | `hq/hq-client.tsx` |
 | `settings-tabs`, `settings-integrations`                      | `settings/settings-client.tsx`  |
+| `teams-central-pilot`                                        | `integrations/teams/OptNotificationsPilot.tsx` |
 | `teams-automatic-messages`                                   | `integrations/teams/TeamsSettingsClient.tsx` |
 | `mcp-tokens`                                                  | `integrations/mcp/ApiTokenManager.tsx` |
 

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { buildAttachmentsContextBlock } from "@/lib/ai/attachments";
 import {
   type ChatProvider,
   ProviderError,
@@ -33,7 +34,39 @@ function toInput(request: ProviderRequest): Record<string, unknown>[] {
       // replayed together with function outputs when store:false is used.
       input.push(...turn.providerOutput);
     } else {
-      if (turn.content) input.push({ role: turn.role, content: turn.content });
+      const attachments = turn.role === "user" ? (turn.attachments ?? []) : [];
+      if (attachments.length > 0) {
+        const attachmentContext = buildAttachmentsContextBlock(attachments);
+        const textBody = [turn.content ?? "", attachmentContext]
+          .filter((part) => part.trim().length > 0)
+          .join("\n\n");
+        const imageParts = attachments
+          .filter((item) => item.kind === "image" && Boolean(item.imageDataUrl))
+          .map((item) => ({
+            type: "input_image",
+            image_url: item.imageDataUrl,
+            detail: "auto",
+          }));
+
+        if (imageParts.length > 0) {
+          input.push({
+            role: "user",
+            content: [
+              {
+                type: "input_text",
+                text:
+                  textBody ||
+                  "Analise as imagens anexadas no contexto do OptSolv Time Tracker.",
+              },
+              ...imageParts,
+            ],
+          });
+        } else if (textBody) {
+          input.push({ role: "user", content: textBody });
+        }
+      } else if (turn.content) {
+        input.push({ role: turn.role, content: turn.content });
+      }
       for (const call of turn.toolCalls ?? []) {
         input.push({
           type: "function_call",

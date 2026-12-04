@@ -12,13 +12,13 @@ import {
   ArrowRight,
   Check,
   Download,
-  FileSpreadsheet,
   FileText,
   Loader2,
   Mail,
   Pause,
   Pencil,
   Play,
+  RotateCcw,
   Send,
   ShieldCheck,
   ThumbsDown,
@@ -28,8 +28,14 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import {
+  InlineTokenSlot,
+  type TokenAlternativeOption,
+  TokenEditChips,
+  type TokenSwapRecord,
+} from "@/components/ai/TokenAlternatives";
 import { Button } from "@/components/ui/button";
 import { useAutoRunAction } from "@/hooks/use-auto-run-action";
 import { actionKey, markExecuted } from "@/lib/ai/operator/executed-store";
@@ -769,7 +775,67 @@ export function ExportReportCard({
   inputMode: OperatorInputMode;
 }) {
   const [format, setFormat] = useState(action.format);
+  const [reportKind, setReportKind] = useState(action.reportKind);
+  const [activeSlot, setActiveSlot] = useState<"format" | "kind" | null>(null);
   const exec = useActionExecution(action, inputMode);
+
+  const formatOptions = useMemo<TokenAlternativeOption[]>(
+    () => [
+      {
+        id: "pdf",
+        label: "PDF",
+        hint: action.format === "pdf" ? "sugerido" : "documento",
+        weight: action.format === "pdf" ? 0.65 : 0.35,
+      },
+      {
+        id: "xlsx",
+        label: "Excel (.xlsx)",
+        hint: action.format === "xlsx" ? "sugerido" : "planilha",
+        weight: action.format === "xlsx" ? 0.65 : 0.35,
+      },
+    ],
+    [action.format],
+  );
+
+  const kindOptions = useMemo<TokenAlternativeOption[]>(
+    () => [
+      {
+        id: "summary",
+        label: "resumo por projeto",
+        hint: action.reportKind === "summary" ? "sugerido" : undefined,
+        weight: action.reportKind === "summary" ? 0.62 : 0.38,
+      },
+      {
+        id: "detailed",
+        label: "detalhado por lançamento",
+        hint: action.reportKind === "detailed" ? "sugerido" : undefined,
+        weight: action.reportKind === "detailed" ? 0.62 : 0.38,
+      },
+    ],
+    [action.reportKind],
+  );
+
+  const swaps = useMemo<TokenSwapRecord[]>(() => {
+    const list: TokenSwapRecord[] = [];
+    if (format !== action.format) {
+      list.push({
+        key: "format",
+        from: action.format.toUpperCase(),
+        to: format.toUpperCase(),
+        revert: () => setFormat(action.format),
+      });
+    }
+    if (reportKind !== action.reportKind) {
+      list.push({
+        key: "kind",
+        from: action.reportKind === "detailed" ? "detalhado" : "resumo",
+        to: reportKind === "detailed" ? "detalhado" : "resumo",
+        revert: () => setReportKind(action.reportKind),
+      });
+    }
+    return list;
+  }, [action.format, action.reportKind, format, reportKind]);
+
   if (exec.isDismissed) return <DismissedState />;
 
   const isEmpty = action.entryCount === 0;
@@ -781,49 +847,67 @@ export function ExportReportCard({
       badge={format.toUpperCase()}
       warning={action.warning}
     >
-      <div className="space-y-2">
+      <div className="space-y-2.5">
         <div>
           <p className="font-semibold text-[12px] text-foreground">
             {action.title}
           </p>
-          <p className="text-[11px] text-neutral-500">
+          <p className="font-mono text-[11px] text-neutral-500 tabular-nums dark:text-neutral-400">
             {action.periodLabel} · {action.entryCount} lançamento(s) ·{" "}
             {formatDuration(action.totalMinutes)}
-          </p>
-          <p className="mt-0.5 text-[10px] text-neutral-500">
-            {action.reportKind === "detailed"
-              ? "Lançamento por lançamento"
-              : "Resumo agrupado por projeto"}
           </p>
         </div>
 
         {!exec.isDone && (
-          <fieldset className="flex items-center gap-1.5">
-            <legend className="sr-only">Formato do arquivo</legend>
-            {(["pdf", "xlsx"] as const).map((option) => (
-              <Button
-                key={option}
-                type="button"
-                variant="outline"
-                size="sm"
-                aria-pressed={format === option}
-                onClick={() => setFormat(option)}
-                className={cn(
-                  "h-7 cursor-pointer gap-1 text-[10px]",
-                  format === option
-                    ? "border-orange-500/50 bg-orange-500/10 text-orange-600 dark:text-orange-300"
-                    : "text-neutral-500",
-                )}
-              >
-                {option === "pdf" ? (
-                  <FileText className="h-3 w-3" aria-hidden="true" />
-                ) : (
-                  <FileSpreadsheet className="h-3 w-3" aria-hidden="true" />
-                )}
-                {option === "pdf" ? "PDF" : "Excel"}
-              </Button>
-            ))}
-          </fieldset>
+          <div className="rounded-xl bg-neutral-100/70 p-2.5 text-[11.5px] text-foreground leading-relaxed dark:bg-white/[0.03]">
+            <div className="flex flex-wrap items-baseline gap-x-1 gap-y-1.5">
+              <span className="text-muted-foreground">Exportar em</span>
+              <InlineTokenSlot
+                title="Formato do relatório"
+                label={format === "pdf" ? "PDF" : "Excel (.xlsx)"}
+                options={formatOptions}
+                selectedId={format}
+                isModified={format !== action.format}
+                isOpen={activeSlot === "format"}
+                mono
+                onToggle={() =>
+                  setActiveSlot((prev) => (prev === "format" ? null : "format"))
+                }
+                onSelect={(id) => setFormat(id === "xlsx" ? "xlsx" : "pdf")}
+                onClose={() => setActiveSlot(null)}
+              />
+              <span className="text-muted-foreground">no modo</span>
+              <InlineTokenSlot
+                title="Nível de detalhe"
+                label={
+                  reportKind === "detailed"
+                    ? "detalhado por lançamento"
+                    : "resumo por projeto"
+                }
+                options={kindOptions}
+                selectedId={reportKind}
+                isModified={reportKind !== action.reportKind}
+                isOpen={activeSlot === "kind"}
+                onToggle={() =>
+                  setActiveSlot((prev) => (prev === "kind" ? null : "kind"))
+                }
+                onSelect={(id) =>
+                  setReportKind(id === "detailed" ? "detailed" : "summary")
+                }
+                onClose={() => setActiveSlot(null)}
+              />
+            </div>
+          </div>
+        )}
+
+        {!exec.isDone && (
+          <TokenEditChips
+            swaps={swaps}
+            onResetAll={() => {
+              setFormat(action.format);
+              setReportKind(action.reportKind);
+            }}
+          />
         )}
 
         {exec.isDone ? (
@@ -835,7 +919,7 @@ export function ExportReportCard({
             disabled={isEmpty}
             isSubmitting={exec.isSubmitting}
             willAutoRun={exec.willAutoRun}
-            onConfirm={() => exec.run({ ...action, format })}
+            onConfirm={() => exec.run({ ...action, format, reportKind })}
             onDismiss={exec.dismiss}
           />
         )}
@@ -844,9 +928,10 @@ export function ExportReportCard({
   );
 }
 
-// ─── Notify team ─────────────────────────────────────────────────────
+// ─── Notify team (KokonutUI ai-send: editable draft + 5s undo window) ─
 
 const VISIBLE_RECIPIENTS = 6;
+const UNDO_SEND_SECONDS = 5;
 
 export function NotifyTeamCard({
   action,
@@ -856,13 +941,56 @@ export function NotifyTeamCard({
   inputMode: OperatorInputMode;
 }) {
   const [showAll, setShowAll] = useState(false);
+  const [isEditingDraft, setIsEditingDraft] = useState(false);
+  const [subject, setSubject] = useState(action.subject);
+  const [message, setMessage] = useState(action.message);
+  const [countdownMs, setCountdownMs] = useState<number | null>(null);
+  const countdownTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const exec = useActionExecution(action, inputMode);
+
+  const clearCountdown = useCallback(() => {
+    if (countdownTimerRef.current) {
+      clearInterval(countdownTimerRef.current);
+      countdownTimerRef.current = null;
+    }
+    setCountdownMs(null);
+  }, []);
+
+  useEffect(() => clearCountdown, [clearCountdown]);
+
+  const startUndoWindow = useCallback(() => {
+    if (countdownTimerRef.current || exec.isSubmitting || exec.isDone) return;
+    setIsEditingDraft(false);
+
+    const totalMs = UNDO_SEND_SECONDS * 1000;
+    const deadline = Date.now() + totalMs;
+    setCountdownMs(totalMs);
+
+    countdownTimerRef.current = setInterval(() => {
+      const remaining = Math.max(0, deadline - Date.now());
+      setCountdownMs(remaining);
+      if (remaining === 0) {
+        clearCountdown();
+        void exec.run({
+          ...action,
+          subject: subject.trim() || action.subject,
+          message: message.trim() || action.message,
+        });
+      }
+    }, 100);
+  }, [action, clearCountdown, exec, message, subject]);
+
   if (exec.isDismissed) return <DismissedState />;
 
   const visible = showAll
     ? action.recipients
     : action.recipients.slice(0, VISIBLE_RECIPIENTS);
   const hidden = action.recipients.length - visible.length;
+  const isCountingDown = countdownMs !== null;
+  const secondsLeft = isCountingDown ? Math.ceil(countdownMs / 1000) : 0;
+  const progressRatio = isCountingDown
+    ? countdownMs / (UNDO_SEND_SECONDS * 1000)
+    : 0;
 
   return (
     <ActionShell
@@ -872,26 +1000,79 @@ export function NotifyTeamCard({
       badge={`${action.recipients.length} pessoa(s)`}
       warning={action.warning}
     >
-      <div className="space-y-2">
-        <div>
-          <p className="font-semibold text-[12px] text-foreground">
-            {action.subject}
-          </p>
-          {action.projectName && (
-            <p className="text-[11px] text-neutral-500">{action.projectName}</p>
+      <div className="space-y-2.5">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0 flex-1">
+            {isEditingDraft ? (
+              <div className="space-y-1.5">
+                <label
+                  htmlFor={`notify-subject-${action.projectId ?? "team"}`}
+                  className="sr-only"
+                >
+                  Assunto do e-mail
+                </label>
+                <input
+                  id={`notify-subject-${action.projectId ?? "team"}`}
+                  type="text"
+                  value={subject}
+                  onChange={(event) => setSubject(event.target.value)}
+                  className="w-full rounded-lg border border-blue-500/40 bg-background px-2.5 py-1.5 font-semibold text-[12px] text-foreground focus:outline-none focus:ring-2 focus:ring-blue-500/25"
+                />
+              </div>
+            ) : (
+              <>
+                <p className="font-semibold text-[12px] text-foreground">
+                  {subject}
+                </p>
+                {action.projectName && (
+                  <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                    {action.projectName}
+                  </p>
+                )}
+              </>
+            )}
+          </div>
+
+          {!exec.isDone && !isCountingDown && !exec.isSubmitting && (
+            <button
+              type="button"
+              onClick={() => setIsEditingDraft((prev) => !prev)}
+              className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg px-2 py-1 font-medium text-[10.5px] text-blue-600 transition-colors hover:bg-blue-500/10 dark:text-blue-400"
+            >
+              <Pencil className="h-3 w-3" aria-hidden="true" />
+              <span>{isEditingDraft ? "Concluir" : "Editar texto"}</span>
+            </button>
           )}
         </div>
 
-        <p className="whitespace-pre-wrap rounded-lg bg-background/60 px-2.5 py-2 text-[11px] text-neutral-700 leading-relaxed dark:text-neutral-300">
-          {action.message}
-        </p>
+        {isEditingDraft ? (
+          <div>
+            <label
+              htmlFor={`notify-body-${action.projectId ?? "team"}`}
+              className="sr-only"
+            >
+              Mensagem do e-mail
+            </label>
+            <textarea
+              id={`notify-body-${action.projectId ?? "team"}`}
+              rows={4}
+              value={message}
+              onChange={(event) => setMessage(event.target.value)}
+              className="w-full resize-none rounded-lg border border-blue-500/40 bg-background px-2.5 py-2 text-[11px] text-foreground leading-relaxed focus:outline-none focus:ring-2 focus:ring-blue-500/25"
+            />
+          </div>
+        ) : (
+          <p className="whitespace-pre-wrap rounded-lg bg-background/60 px-2.5 py-2 text-[11px] text-neutral-700 leading-relaxed dark:text-neutral-300">
+            {message}
+          </p>
+        )}
 
         {action.contextLines.length > 0 && (
-          <ul className="space-y-0.5 border-blue-500/40 border-l-2 pl-2.5">
+          <ul className="space-y-0.5 rounded-lg border border-blue-500/20 bg-blue-500/[0.04] px-2.5 py-1.5">
             {action.contextLines.map((line) => (
               <li
                 key={line}
-                className="text-[10px] text-neutral-600 dark:text-neutral-400"
+                className="text-[10.5px] text-neutral-600 dark:text-neutral-400"
               >
                 {line}
               </li>
@@ -900,7 +1081,7 @@ export function NotifyTeamCard({
         )}
 
         <div>
-          <p className="flex items-center gap-1 font-medium text-[10px] text-neutral-500 uppercase tracking-wide">
+          <p className="flex items-center gap-1 font-medium text-[10px] text-neutral-500 uppercase tracking-wide dark:text-neutral-400">
             <Users className="h-3 w-3" aria-hidden="true" />
             Destinatários
           </p>
@@ -923,19 +1104,53 @@ export function NotifyTeamCard({
 
         {exec.isDone ? (
           <DoneState label={exec.doneMessage ?? "Notificação enviada!"} />
+        ) : isCountingDown ? (
+          <div className="space-y-2 rounded-xl border border-blue-500/30 bg-blue-500/10 p-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 font-medium text-[11.5px] text-blue-700 dark:text-blue-300">
+                <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                Enviando em{" "}
+                <span className="font-mono font-semibold tabular-nums">
+                  {secondsLeft}s
+                </span>
+                …
+              </span>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  clearCountdown();
+                  toast.info("Envio cancelado — você ainda pode editar.");
+                }}
+                className="h-7 cursor-pointer gap-1 border-blue-500/40 bg-background/80 px-2.5 text-[11px] text-foreground hover:bg-background"
+              >
+                <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                Desfazer envio
+              </Button>
+            </div>
+            <div className="h-1 w-full overflow-hidden rounded-full bg-blue-500/20">
+              <div
+                className="h-full origin-left bg-blue-600 transition-transform duration-100 ease-linear dark:bg-blue-400"
+                style={{ transform: `scaleX(${progressRatio})` }}
+              />
+            </div>
+          </div>
         ) : (
           <>
-            <p className="flex items-center gap-1 text-[10px] text-neutral-500">
+            <p className="flex items-center gap-1 text-[10px] text-neutral-500 dark:text-neutral-400">
               <ShieldCheck className="h-3 w-3" aria-hidden="true" />
-              E-mails reais serão enviados. Esta ação nunca acontece sozinha.
+              E-mails reais serão enviados após uma janela de{" "}
+              {UNDO_SEND_SECONDS}s para desfazer.
             </p>
             <ConfirmFooter
               label="Enviar e-mails"
               icon={<Send className="h-3.5 w-3.5" aria-hidden="true" />}
               tone="info"
+              disabled={!subject.trim() || !message.trim()}
               isSubmitting={exec.isSubmitting}
               willAutoRun={exec.willAutoRun}
-              onConfirm={() => exec.run()}
+              onConfirm={startUndoWindow}
               onDismiss={exec.dismiss}
             />
           </>

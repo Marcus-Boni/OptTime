@@ -8,6 +8,7 @@ import {
   AlertCircle,
   ArrowUpRight,
   AudioLines,
+  BookmarkCheck,
   Bot,
   Check,
   ChevronDown,
@@ -20,9 +21,12 @@ import {
   Minimize2,
   MoreVertical,
   PanelLeft,
+  Pencil,
   RefreshCw,
   SlidersHorizontal,
   Sparkles,
+  ThumbsDown,
+  ThumbsUp,
   Trash2,
   Volume2,
   VolumeX,
@@ -32,14 +36,26 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { AiAgentTrace, AiTextLoading } from "@/components/ai/AiAgentTrace";
+import { AiMessageQueue } from "@/components/ai/AiMessageQueue";
 import { AssistantActionView } from "@/components/ai/AssistantActions";
 import { AssistantCardView } from "@/components/ai/AssistantCards";
+import {
+  Attachment,
+  AttachmentInfo,
+  AttachmentPreview,
+  Attachments,
+} from "@/components/ai/Attachments";
+import {
+  BranchPicker,
+  InlineMessageEditor,
+} from "@/components/ai/BranchPicker";
 import { BriefingPanel } from "@/components/ai/BriefingPanel";
 import {
   ChatComposer,
   type ChatComposerHandle,
 } from "@/components/ai/ChatComposer";
 import { ConversationList } from "@/components/ai/ConversationList";
+import { FileUpload, FileUploadContent } from "@/components/ai/FileUpload";
 import { MarkdownContent } from "@/components/ai/MarkdownContent";
 import { OperatorHistoryPanel } from "@/components/ai/operator/OperatorHistoryPanel";
 import { OperatorModeChip } from "@/components/ai/operator/OperatorModeChip";
@@ -69,9 +85,16 @@ import { useOperatorPolicy } from "@/hooks/use-operator-policy";
 import { useSpeechSynthesis } from "@/hooks/use-speech-synthesis";
 import { type TimeBotMessage, useTimeBot } from "@/hooks/use-timebot";
 import type { AppRole } from "@/lib/access-control";
+import {
+  type ChatAttachmentPayload,
+  MAX_ATTACHMENTS_PER_MESSAGE,
+  type PendingAttachment,
+  prepareAttachmentFile,
+} from "@/lib/ai/attachments";
+import { type BranchInfo, getBranchInfoAt } from "@/lib/ai/branches";
 import { OPERATOR_MODE_META } from "@/lib/ai/operator/policy";
 import { OPERATOR_SETTINGS_PATH } from "@/lib/ai/operator/routes";
-import type { OperatorMode } from "@/lib/ai/operator/types";
+import type { OperatorInputMode, OperatorMode } from "@/lib/ai/operator/types";
 import {
   consumePendingVoiceCommand,
   VOICE_COMMAND_EVENT,
@@ -202,18 +225,30 @@ function IconAction({
 
 function MessageActions({
   message,
-  onRetry,
-  canRetry,
+  branch,
+  onPrevBranch,
+  onNextBranch,
+  onRegenerate,
+  canRegenerate,
+  canCheckpoint,
+  onCheckpoint,
   canSpeak,
   isSpeaking,
   onToggleSpeak,
+  onFeedback,
 }: {
   message: TimeBotMessage;
-  onRetry: () => void;
-  canRetry: boolean;
+  branch: BranchInfo | null;
+  onPrevBranch: () => void;
+  onNextBranch: () => void;
+  onRegenerate: () => void;
+  canRegenerate: boolean;
+  canCheckpoint: boolean;
+  onCheckpoint: () => void;
   canSpeak: boolean;
   isSpeaking: boolean;
   onToggleSpeak: () => void;
+  onFeedback: (value: "up" | "down" | null) => void;
 }) {
   const [copied, setCopied] = useState(false);
 
@@ -228,8 +263,29 @@ function MessageActions({
     }
   }
 
+  function handleFeedbackClick(kind: "up" | "down"): void {
+    const next = message.feedback === kind ? null : kind;
+    onFeedback(next);
+    if (next === "up") {
+      toast.success("Obrigado pelo retorno positivo.");
+    } else if (next === "down") {
+      toast.info(
+        "Feedback registrado. Você pode regenerar ou editar a pergunta.",
+      );
+    }
+  }
+
   return (
-    <div className="mt-2 flex items-center gap-1 border-border/30 border-t pt-1.5 dark:border-white/[0.06]">
+    <div className="mt-2 flex flex-wrap items-center gap-1 border-border/30 border-t pt-1.5 dark:border-white/[0.06]">
+      {branch && (
+        <BranchPicker
+          branch={branch}
+          onPrev={onPrevBranch}
+          onNext={onNextBranch}
+          className="mr-1"
+        />
+      )}
+
       <ActionTooltip
         label={copied ? "Copiado!" : "Copiar mensagem"}
         side="bottom"
@@ -238,7 +294,7 @@ function MessageActions({
           type="button"
           onClick={handleCopy}
           aria-label="Copiar mensagem"
-          className="cursor-pointer rounded-md p-1 text-neutral-400 transition-colors hover:bg-neutral-200/70 hover:text-foreground dark:hover:bg-neutral-800"
+          className="cursor-pointer rounded-md p-1 text-neutral-500 transition-colors hover:bg-neutral-200/70 hover:text-foreground dark:text-neutral-400 dark:hover:bg-neutral-800"
         >
           {copied ? (
             <Check className="h-3 w-3 text-emerald-500" aria-hidden="true" />
@@ -264,7 +320,7 @@ function MessageActions({
               "cursor-pointer rounded-md p-1 transition-colors",
               isSpeaking
                 ? "bg-orange-500/15 text-orange-500 dark:text-orange-400"
-                : "text-neutral-400 hover:bg-neutral-200/70 hover:text-foreground dark:hover:bg-neutral-800",
+                : "text-neutral-500 hover:bg-neutral-200/70 hover:text-foreground dark:text-neutral-400 dark:hover:bg-neutral-800",
             )}
           >
             {isSpeaking ? (
@@ -276,25 +332,79 @@ function MessageActions({
         </ActionTooltip>
       )}
 
-      {canRetry && (
-        <ActionTooltip label="Gerar resposta novamente" side="bottom">
+      {canRegenerate && (
+        <ActionTooltip
+          label="Gerar outra versão (mantém esta salva)"
+          side="bottom"
+        >
           <button
             type="button"
-            onClick={onRetry}
-            aria-label="Gerar novamente"
-            className="cursor-pointer rounded-md p-1 text-neutral-400 transition-colors hover:bg-neutral-200/70 hover:text-foreground dark:hover:bg-neutral-800"
+            onClick={onRegenerate}
+            aria-label="Gerar outra versão da resposta"
+            className="cursor-pointer rounded-md p-1 text-neutral-500 transition-colors hover:bg-neutral-200/70 hover:text-foreground dark:text-neutral-400 dark:hover:bg-neutral-800"
           >
             <RefreshCw className="h-3 w-3" aria-hidden="true" />
           </button>
         </ActionTooltip>
       )}
 
+      {canCheckpoint && (
+        <ActionTooltip label="Restaurar conversa até este ponto" side="bottom">
+          <button
+            type="button"
+            onClick={onCheckpoint}
+            aria-label="Restaurar conversa até este ponto"
+            className="cursor-pointer rounded-md p-1 text-neutral-500 transition-colors hover:bg-neutral-200/70 hover:text-foreground dark:text-neutral-400 dark:hover:bg-neutral-800"
+          >
+            <BookmarkCheck className="h-3 w-3" aria-hidden="true" />
+          </button>
+        </ActionTooltip>
+      )}
+
+      {/* prompt-kit FeedbackBar controls */}
+      <span
+        aria-hidden="true"
+        className="mx-0.5 h-3 w-px bg-border/60 dark:bg-white/10"
+      />
+      <ActionTooltip label="Resposta útil" side="bottom">
+        <button
+          type="button"
+          onClick={() => handleFeedbackClick("up")}
+          aria-label="Marcar resposta como útil"
+          aria-pressed={message.feedback === "up"}
+          className={cn(
+            "cursor-pointer rounded-md p-1 transition-colors",
+            message.feedback === "up"
+              ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+              : "text-neutral-500 hover:bg-neutral-200/70 hover:text-foreground dark:text-neutral-400 dark:hover:bg-neutral-800",
+          )}
+        >
+          <ThumbsUp className="h-3 w-3" aria-hidden="true" />
+        </button>
+      </ActionTooltip>
+      <ActionTooltip label="Resposta pode melhorar" side="bottom">
+        <button
+          type="button"
+          onClick={() => handleFeedbackClick("down")}
+          aria-label="Marcar resposta como pouco útil"
+          aria-pressed={message.feedback === "down"}
+          className={cn(
+            "cursor-pointer rounded-md p-1 transition-colors",
+            message.feedback === "down"
+              ? "bg-amber-500/15 text-amber-600 dark:text-amber-400"
+              : "text-neutral-500 hover:bg-neutral-200/70 hover:text-foreground dark:text-neutral-400 dark:hover:bg-neutral-800",
+          )}
+        >
+          <ThumbsDown className="h-3 w-3" aria-hidden="true" />
+        </button>
+      </ActionTooltip>
+
       {message.provider && (
         <ActionTooltip
           label={`Provedor de IA: ${message.provider.toUpperCase()}`}
           side="bottom"
         >
-          <span className="ml-auto cursor-default rounded-md bg-neutral-200/50 px-1.5 py-0.5 font-mono text-[9px] text-neutral-500 uppercase dark:bg-white/[0.04] dark:text-neutral-400">
+          <span className="ml-auto cursor-default rounded-md bg-neutral-200/60 px-1.5 py-0.5 font-mono text-[9px] text-neutral-600 uppercase dark:bg-white/[0.04] dark:text-neutral-400">
             {message.provider}
           </span>
         </ActionTooltip>
@@ -310,11 +420,20 @@ function MessageBubble({
   isLast,
   isStreaming,
   isFullscreen,
+  isEditingInline,
+  branch,
+  onPrevBranch,
+  onNextBranch,
   canSpeak,
   isSpeakingThis,
   onToggleSpeak,
-  onRetry,
-  onEdit,
+  onRegenerate,
+  onCheckpoint,
+  onStartEdit,
+  onCancelEdit,
+  onCommitEdit,
+  onFeedback,
+  onPrompt,
 }: {
   message: TimeBotMessage;
   userName: string;
@@ -322,19 +441,32 @@ function MessageBubble({
   isLast: boolean;
   isStreaming: boolean;
   isFullscreen: boolean;
+  isEditingInline: boolean;
+  branch: BranchInfo | null;
+  onPrevBranch: () => void;
+  onNextBranch: () => void;
   canSpeak: boolean;
   isSpeakingThis: boolean;
   onToggleSpeak: () => void;
-  onRetry: () => void;
-  onEdit: (content: string) => void;
+  onRegenerate: () => void;
+  onCheckpoint: () => void;
+  onStartEdit: () => void;
+  onCancelEdit: () => void;
+  onCommitEdit: (nextContent: string) => void;
+  onFeedback: (value: "up" | "down" | null) => void;
+  onPrompt: (prompt: string) => void;
 }) {
   const isUser = message.role === "user";
   const isThinking = !isUser && isLast && isStreaming && message.content === "";
+  const hasAttachments = Boolean(
+    message.attachments && message.attachments.length > 0,
+  );
   const hasProseSurface =
-    isUser ||
-    isThinking ||
-    message.content.trim().length > 0 ||
-    Boolean(message.error);
+    (isUser && message.content.trim().length > 0) ||
+    (!isUser &&
+      (isThinking ||
+        message.content.trim().length > 0 ||
+        Boolean(message.error)));
 
   return (
     <motion.div
@@ -370,80 +502,121 @@ function MessageBubble({
         className={cn(
           "min-w-0 space-y-2.5",
           isUser
-            ? isFullscreen
-              ? "max-w-[72%]"
-              : "max-w-[85%]"
-            : isFullscreen
-              ? "w-full max-w-[90%]"
-              : "w-full max-w-[90%]",
+            ? isEditingInline
+              ? "w-full max-w-[88%]"
+              : isFullscreen
+                ? "max-w-[72%]"
+                : "max-w-[85%]"
+            : "w-full max-w-[90%]",
         )}
       >
-        {/* KokonutUI Collapsible Agent Step Trace (outside the prose bubble) */}
+        {/* User message attachments rendered with elements.ai-sdk.dev Attachments */}
+        {isUser && hasAttachments && message.attachments && (
+          <Attachments
+            variant={message.attachments.length === 1 ? "list" : "grid"}
+          >
+            {message.attachments.map((att) => (
+              <Attachment
+                key={att.id}
+                data={{
+                  ...att,
+                  previewUrl: message.previewUrls?.[att.id],
+                }}
+              >
+                <AttachmentPreview />
+                <AttachmentInfo />
+              </Attachment>
+            ))}
+          </Attachments>
+        )}
+
+        {/* KokonutUI + assistant-ui Collapsible Agent Step Trace */}
         {!isUser && message.tools.length > 0 && (
           <AiAgentTrace tools={message.tools} />
         )}
 
-        {/* Primary prose bubble */}
-        {hasProseSurface && (
-          <div
-            className={cn(
-              "rounded-2xl px-4 py-3 transition-all",
-              isFullscreen ? "text-[13.5px]" : "text-xs",
-              isUser
-                ? "bg-orange-500 text-white shadow-sm dark:bg-orange-600"
-                : "bg-neutral-100/85 text-neutral-800 ring-1 ring-black/[0.06] dark:bg-neutral-900/90 dark:text-neutral-200 dark:ring-white/[0.08]",
-            )}
-          >
-            {isUser ? (
-              <p className="whitespace-pre-wrap break-words leading-relaxed">
-                {message.content}
-              </p>
-            ) : isThinking ? (
-              <AiTextLoading />
-            ) : (
-              <>
-                <MarkdownContent content={message.content} />
-                {isStreaming && isLast && (
-                  <span className="ml-1 inline-block h-3.5 w-1.5 animate-pulse rounded-xs bg-orange-500 align-middle shadow-xs shadow-orange-500/50 motion-reduce:animate-none" />
-                )}
-              </>
-            )}
+        {/* Primary prose bubble or inline branch editor */}
+        {isUser && isEditingInline ? (
+          <InlineMessageEditor
+            initialValue={message.content}
+            onCancel={onCancelEdit}
+            onSave={onCommitEdit}
+          />
+        ) : (
+          hasProseSurface && (
+            <div
+              className={cn(
+                "rounded-2xl px-4 py-3 transition-all",
+                isFullscreen ? "text-[13.5px]" : "text-xs",
+                isUser
+                  ? "bg-orange-500 text-white shadow-sm dark:bg-orange-600"
+                  : "bg-neutral-100/85 text-neutral-800 ring-1 ring-black/[0.06] dark:bg-neutral-900/90 dark:text-neutral-200 dark:ring-white/[0.08]",
+              )}
+            >
+              {isUser ? (
+                <p className="whitespace-pre-wrap break-words leading-relaxed">
+                  {message.content}
+                </p>
+              ) : isThinking ? (
+                <AiTextLoading />
+              ) : (
+                <>
+                  <MarkdownContent content={message.content} />
+                  {isStreaming && isLast && (
+                    <span className="ml-1 inline-block h-3.5 w-1.5 animate-pulse rounded-xs bg-orange-500 align-middle shadow-xs shadow-orange-500/50 motion-reduce:animate-none" />
+                  )}
+                </>
+              )}
 
-            {message.error && (
-              <p className="mt-2 flex items-start gap-1.5 rounded-xl bg-red-500/10 px-2.5 py-2 text-[11px] text-red-600 ring-1 ring-red-500/20 dark:text-red-400">
-                <AlertCircle
-                  className="mt-0.5 h-3.5 w-3.5 shrink-0"
-                  aria-hidden="true"
+              {message.error && (
+                <p className="mt-2 flex items-start gap-1.5 rounded-xl bg-red-500/10 px-2.5 py-2 text-[11px] text-red-600 ring-1 ring-red-500/20 dark:text-red-400">
+                  <AlertCircle
+                    className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                    aria-hidden="true"
+                  />
+                  <span>{message.error}</span>
+                </p>
+              )}
+
+              {!isUser && !isStreaming && message.content.length > 0 && (
+                <MessageActions
+                  message={message}
+                  branch={branch}
+                  onPrevBranch={onPrevBranch}
+                  onNextBranch={onNextBranch}
+                  onRegenerate={onRegenerate}
+                  canRegenerate={!isStreaming}
+                  canCheckpoint={!isLast && !isStreaming}
+                  onCheckpoint={onCheckpoint}
+                  canSpeak={canSpeak}
+                  isSpeaking={isSpeakingThis}
+                  onToggleSpeak={onToggleSpeak}
+                  onFeedback={onFeedback}
                 />
-                <span>{message.error}</span>
-              </p>
-            )}
-
-            {!isUser && !isStreaming && message.content.length > 0 && (
-              <MessageActions
-                message={message}
-                onRetry={onRetry}
-                canRetry={isLast}
-                canSpeak={canSpeak}
-                isSpeaking={isSpeakingThis}
-                onToggleSpeak={onToggleSpeak}
-              />
-            )}
-          </div>
+              )}
+            </div>
+          )
         )}
 
-        {/* De-nested Data Cards (side-by-side grid in fullscreen when comparing multiple cards) */}
+        {/* De-nested Data Cards, Generative UI specs & OptionList cards */}
         {message.cards.length > 0 && (
           <div
             className={cn(
               "grid gap-3",
-              isFullscreen && message.cards.length > 1
+              isFullscreen &&
+                message.cards.length > 1 &&
+                !message.cards.some((c) => c.kind === "generative_ui")
                 ? "grid-cols-1 lg:grid-cols-2"
                 : "grid-cols-1",
             )}
           >
             {message.cards.map((card, index) => (
-              <AssistantCardView key={`${card.kind}-${index}`} card={card} />
+              <AssistantCardView
+                key={`${card.kind}-${index}`}
+                card={card}
+                onPrompt={onPrompt}
+                isStreaming={isStreaming}
+              />
             ))}
           </div>
         )}
@@ -463,24 +636,34 @@ function MessageBubble({
 
         <div
           className={cn(
-            "flex items-center gap-2 px-1 text-[10px] text-neutral-400 transition-opacity dark:text-neutral-500",
+            "flex items-center gap-2 px-1 text-[10px] text-neutral-500 transition-opacity dark:text-neutral-400",
             isUser ? "justify-end" : "justify-start",
-            isFullscreen
+            isFullscreen || Boolean(branch)
               ? "opacity-100"
               : "opacity-0 focus-within:opacity-100 group-hover:opacity-100",
           )}
         >
+          {isUser && branch && (
+            <BranchPicker
+              branch={branch}
+              onPrev={onPrevBranch}
+              onNext={onNextBranch}
+              disabled={isStreaming}
+            />
+          )}
+
           <time dateTime={new Date(message.createdAt).toISOString()}>
             {format(new Date(message.createdAt), "HH:mm")}
           </time>
 
-          {isUser && !isStreaming && (
+          {isUser && !isStreaming && !isEditingInline && (
             <button
               type="button"
-              onClick={() => onEdit(message.content)}
-              className="cursor-pointer rounded px-1 transition-colors hover:text-orange-500"
+              onClick={onStartEdit}
+              className="inline-flex cursor-pointer items-center gap-1 rounded px-1 py-0.5 transition-colors hover:text-orange-600 dark:hover:text-orange-400"
             >
-              Editar
+              <Pencil className="h-2.5 w-2.5" aria-hidden="true" />
+              <span>Editar</span>
             </button>
           )}
         </div>
@@ -504,7 +687,9 @@ export function TimeBotChat({
 
   const {
     messages,
+    activeForks,
     isStreaming,
+    queuedMessages,
     suggestions,
     briefing,
     isLoadingBriefing,
@@ -513,7 +698,15 @@ export function TimeBotChat({
     activeThreadTitle,
     send,
     stop,
-    retryLast,
+    regenerateAt,
+    editAndResend,
+    switchBranch,
+    restoreCheckpoint,
+    setMessageFeedback,
+    editQueuedMessage,
+    removeQueuedMessage,
+    moveQueuedMessage,
+    sendQueuedNow,
     clear,
     newThread,
     selectThread,
@@ -534,15 +727,19 @@ export function TimeBotChat({
   const [showHistory, setShowHistory] = useState(false);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [showActionLog, setShowActionLog] = useState(false);
+  const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
+  const [pendingAttachments, setPendingAttachments] = useState<
+    PendingAttachment[]
+  >([]);
   const [activeSpeechMessageId, setActiveSpeechMessageId] = useState<
     string | null
   >(null);
 
   const hasMessages = messages.length > 0;
 
-  // Approximate character count for KokonutUI AiContextMeter
+  // Approximate character count of the active sliding window (last 12 messages)
   const conversationChars = useMemo(() => {
-    return messages.reduce((sum, msg) => {
+    return messages.slice(-12).reduce((sum, msg) => {
       const cardsChars = msg.cards.length * 420;
       const actionsChars = msg.actions.length * 260;
       return sum + msg.content.length + cardsChars + actionsChars;
@@ -589,8 +786,8 @@ export function TimeBotChat({
       const command = consumePendingVoiceCommand();
       if (!command) return;
 
-      // send() preempts a previous stream only after accepting the new input.
-      sendRef.current(command.text, "voice");
+      // Voice commands always take priority over an active stream.
+      sendRef.current(command.text, "voice", [], { preempt: true });
     }
 
     // StrictMode replays mount effects. Deferring this irreversible consume
@@ -740,9 +937,88 @@ export function TimeBotChat({
     }
   }, [activeThreadTitle, messages, user?.name]);
 
-  const handleEditMessage = useCallback((content: string) => {
-    composerRef.current?.setDraft(content);
+  const handleAddFiles = useCallback((files: File[]) => {
+    if (files.length === 0) return;
+
+    setPendingAttachments((current) => {
+      const remainingSlots = MAX_ATTACHMENTS_PER_MESSAGE - current.length;
+      if (remainingSlots <= 0) {
+        toast.info(
+          `Limite de ${MAX_ATTACHMENTS_PER_MESSAGE} arquivos por mensagem atingido.`,
+        );
+        return current;
+      }
+
+      const accepted = files.slice(0, remainingSlots);
+      if (files.length > remainingSlots) {
+        toast.info(
+          `Somente os primeiros ${remainingSlots} arquivo(s) foram adicionados.`,
+        );
+      }
+
+      const placeholders: PendingAttachment[] = accepted.map((file, idx) => ({
+        id: `pending-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+        name: file.name,
+        mimeType: file.type || "application/octet-stream",
+        size: file.size,
+        kind: "document",
+        status: "processing",
+      }));
+
+      // Process each file asynchronously and replace its placeholder cleanly.
+      accepted.forEach((file, idx) => {
+        const placeholderId = placeholders[idx]?.id;
+        if (!placeholderId) return;
+
+        void prepareAttachmentFile(file).then((prepared) => {
+          setPendingAttachments((latest) =>
+            latest.map((item) => (item.id === placeholderId ? prepared : item)),
+          );
+          if (prepared.status === "error" && prepared.error) {
+            toast.error(`${prepared.name}: ${prepared.error}`);
+          }
+        });
+      });
+
+      return [...current, ...placeholders];
+    });
   }, []);
+
+  const handleRemoveAttachment = useCallback((id: string) => {
+    setPendingAttachments((prev) => prev.filter((item) => item.id !== id));
+  }, []);
+
+  const handleComposerSend = useCallback(
+    (text: string, inputMode: OperatorInputMode = "text") => {
+      const readyAttachments: ChatAttachmentPayload[] = pendingAttachments
+        .filter((item) => item.status === "ready")
+        .map((item) => ({
+          id: item.id,
+          name: item.name,
+          mimeType: item.mimeType,
+          size: item.size,
+          kind: item.kind,
+          ...(item.summary ? { summary: item.summary } : {}),
+          ...(item.imageDataUrl ? { imageDataUrl: item.imageDataUrl } : {}),
+          ...(item.extractedText ? { extractedText: item.extractedText } : {}),
+        }));
+
+      setPendingAttachments([]);
+      void send(text, inputMode, readyAttachments);
+    },
+    [pendingAttachments, send],
+  );
+
+  const handleRestoreCheckpoint = useCallback(
+    (inclusiveEndIndex: number) => {
+      const undo = restoreCheckpoint(inclusiveEndIndex);
+      if (!undo) return;
+      toast.success("Conversa restaurada para este ponto.", {
+        action: { label: "Desfazer", onClick: undo },
+      });
+    },
+    [restoreCheckpoint],
+  );
 
   // Panel-scoped shortcuts — this tree only exists while the panel is open.
   useEffect(() => {
@@ -1041,102 +1317,133 @@ export function TimeBotChat({
           )}
         </header>
 
-        {/* Body — the history overlay is scoped here so the header stays visible */}
-        <div className="relative flex min-h-0 flex-1 flex-col">
-          {/* Transcript */}
-          <div
-            ref={scrollRef}
-            onScroll={handleScroll}
-            className={cn(
-              "min-h-0 flex-1 overflow-y-auto",
-              isFullscreen ? "px-6 py-5" : "p-3.5",
-            )}
-          >
+        {/* Body — wrapped in prompt-kit FileUpload for full-panel drag-and-drop */}
+        <FileUpload onFilesAdded={handleAddFiles}>
+          <FileUploadContent />
+
+          {/* Transcript viewport + scroll-to-bottom anchor */}
+          <div className="relative flex min-h-0 flex-1 flex-col">
             <div
+              ref={scrollRef}
+              onScroll={handleScroll}
               className={cn(
-                "space-y-5",
-                isFullscreen && "mx-auto w-full max-w-4xl",
+                "min-h-0 flex-1 overflow-y-auto",
+                isFullscreen ? "px-6 py-5" : "p-3.5",
               )}
             >
-              {!hasMessages && briefing && (
-                <BriefingPanel briefing={briefing} onPrompt={send} />
-              )}
+              <div
+                className={cn(
+                  "space-y-5",
+                  isFullscreen && "mx-auto w-full max-w-4xl",
+                )}
+              >
+                {!hasMessages && briefing && (
+                  <BriefingPanel briefing={briefing} onPrompt={send} />
+                )}
 
-              {!hasMessages && !briefing && isLoadingBriefing && (
-                <BriefingSkeleton />
-              )}
+                {!hasMessages && !briefing && isLoadingBriefing && (
+                  <BriefingSkeleton />
+                )}
 
-              {messages.map((message, index) => {
-                const previous = messages[index - 1];
-                const showDayDivider =
-                  !previous ||
-                  !isSameDay(
-                    new Date(previous.createdAt),
-                    new Date(message.createdAt),
+                {messages.map((message, index) => {
+                  const previous = messages[index - 1];
+                  const showDayDivider =
+                    !previous ||
+                    !isSameDay(
+                      new Date(previous.createdAt),
+                      new Date(message.createdAt),
+                    );
+                  const branch = getBranchInfoAt(activeForks, index);
+
+                  return (
+                    <div key={message.id} className="space-y-4">
+                      {showDayDivider && (
+                        <div className="flex items-center gap-2 py-1">
+                          <span className="h-px flex-1 bg-border/60 dark:bg-white/10" />
+                          <span className="rounded-full bg-neutral-100 px-2.5 py-0.5 font-medium text-[9.5px] text-neutral-600 uppercase tracking-wide dark:bg-neutral-900 dark:text-neutral-400">
+                            {formatDayLabel(message.createdAt)}
+                          </span>
+                          <span className="h-px flex-1 bg-border/60 dark:bg-white/10" />
+                        </div>
+                      )}
+
+                      <MessageBubble
+                        message={message}
+                        userName={user?.name ?? "Usuário"}
+                        userImage={user?.image}
+                        isLast={index === messages.length - 1}
+                        isStreaming={isStreaming}
+                        isFullscreen={isFullscreen}
+                        isEditingInline={editingMessageId === message.id}
+                        branch={branch}
+                        onPrevBranch={() => {
+                          if (branch) switchBranch(index, branch.current - 2);
+                        }}
+                        onNextBranch={() => {
+                          if (branch) switchBranch(index, branch.current);
+                        }}
+                        canSpeak={speech.isSupported}
+                        isSpeakingThis={
+                          speech.isSpeaking &&
+                          activeSpeechMessageId === message.id
+                        }
+                        onToggleSpeak={() => handleToggleSpeakMessage(message)}
+                        onRegenerate={() => void regenerateAt(index)}
+                        onCheckpoint={() => handleRestoreCheckpoint(index)}
+                        onStartEdit={() => setEditingMessageId(message.id)}
+                        onCancelEdit={() => setEditingMessageId(null)}
+                        onCommitEdit={(nextContent) => {
+                          setEditingMessageId(null);
+                          void editAndResend(index, nextContent);
+                        }}
+                        onFeedback={(value) =>
+                          setMessageFeedback(message.id, value)
+                        }
+                        onPrompt={(prompt) => void send(prompt)}
+                      />
+                    </div>
                   );
+                })}
 
-                return (
-                  <div key={message.id} className="space-y-4">
-                    {showDayDivider && (
-                      <div className="flex items-center gap-2 py-1">
-                        <span className="h-px flex-1 bg-border/60 dark:bg-white/10" />
-                        <span className="rounded-full bg-neutral-100 px-2.5 py-0.5 font-medium text-[9.5px] text-neutral-500 uppercase tracking-wide dark:bg-neutral-900 dark:text-neutral-400">
-                          {formatDayLabel(message.createdAt)}
-                        </span>
-                        <span className="h-px flex-1 bg-border/60 dark:bg-white/10" />
-                      </div>
-                    )}
-
-                    <MessageBubble
-                      message={message}
-                      userName={user?.name ?? "Usuário"}
-                      userImage={user?.image}
-                      isLast={index === messages.length - 1}
-                      isStreaming={isStreaming}
-                      isFullscreen={isFullscreen}
-                      canSpeak={speech.isSupported}
-                      isSpeakingThis={
-                        speech.isSpeaking &&
-                        activeSpeechMessageId === message.id
-                      }
-                      onToggleSpeak={() => handleToggleSpeakMessage(message)}
-                      onRetry={retryLast}
-                      onEdit={handleEditMessage}
-                    />
-                  </div>
-                );
-              })}
-
-              <div ref={bottomRef} />
+                <div ref={bottomRef} />
+              </div>
             </div>
+
+            {/* Scroll-to-bottom affordance anchored inside the transcript viewport so it never overlaps suggestions or the composer */}
+            <AnimatePresence>
+              {!isPinnedToBottom && hasMessages && (
+                <motion.button
+                  type="button"
+                  initial={{ opacity: 0, scale: 0.9, y: 6 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.9, y: 6 }}
+                  transition={{ duration: 0.16 }}
+                  onClick={() => {
+                    setIsPinnedToBottom(true);
+                    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+                  }}
+                  aria-label="Ir para a última mensagem"
+                  className="-translate-x-1/2 absolute bottom-3 left-1/2 z-10 inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-border/70 bg-card/95 px-3 py-1.5 font-medium text-[11px] text-foreground shadow-lg backdrop-blur-sm transition-colors hover:border-orange-500/40 dark:border-white/15 dark:bg-neutral-900/95"
+                >
+                  {isStreaming && (
+                    <span
+                      aria-hidden="true"
+                      className="h-1.5 w-1.5 animate-pulse rounded-full bg-orange-500 motion-reduce:animate-none"
+                    />
+                  )}
+                  <span>{isStreaming ? "Respondendo" : "Última mensagem"}</span>
+                  <ChevronDown
+                    className="h-3.5 w-3.5 text-neutral-500"
+                    aria-hidden="true"
+                  />
+                </motion.button>
+              )}
+            </AnimatePresence>
           </div>
 
           <output className="sr-only" aria-live="polite">
             {isStreaming ? "TimeBot está respondendo." : ""}
           </output>
-
-          {/* Scroll-to-bottom affordance */}
-          <AnimatePresence>
-            {!isPinnedToBottom && hasMessages && (
-              <motion.button
-                type="button"
-                initial={{ opacity: 0, scale: 0.85 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.85 }}
-                onClick={() => {
-                  setIsPinnedToBottom(true);
-                  bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-                }}
-                aria-label="Ir para a última mensagem"
-                className="-translate-x-1/2 absolute bottom-36 left-1/2 z-10 flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-border/60 bg-card shadow-lg dark:border-white/10"
-              >
-                <ChevronDown
-                  className="h-4 w-4 text-neutral-500"
-                  aria-hidden="true"
-                />
-              </motion.button>
-            )}
-          </AnimatePresence>
 
           {/* Follow-up suggestions */}
           {hasMessages && !isStreaming && suggestions.length > 0 && (
@@ -1145,16 +1452,16 @@ export function TimeBotChat({
               animate={{ opacity: 1, y: 0 }}
               className={cn(
                 "shrink-0",
-                isFullscreen ? "px-6 pt-2 pb-0.5" : "px-3 pt-1.5 pb-0.5",
+                isFullscreen ? "px-6 py-3" : "px-3.5 py-2.5",
               )}
             >
               <div
                 className={cn(
-                  "flex flex-wrap items-center gap-1.5",
+                  "flex flex-wrap items-center gap-x-1.5 gap-y-2",
                   isFullscreen && "mx-auto w-full max-w-3xl",
                 )}
               >
-                <span className="mr-0.5 inline-flex items-center gap-1 font-medium text-[10.5px] text-neutral-400 dark:text-neutral-500">
+                <span className="mr-0.5 inline-flex items-center gap-1 font-medium text-[10.5px] text-neutral-500 dark:text-neutral-400">
                   <Sparkles
                     className="h-3 w-3 text-orange-400"
                     aria-hidden="true"
@@ -1165,7 +1472,7 @@ export function TimeBotChat({
                   <button
                     key={suggestion}
                     type="button"
-                    onClick={() => send(suggestion)}
+                    onClick={() => void send(suggestion)}
                     className="cursor-pointer rounded-full bg-neutral-100 px-2.5 py-1 text-[11px] text-neutral-600 ring-1 ring-black/[0.06] transition-all hover:bg-orange-500/10 hover:text-orange-600 hover:ring-orange-500/30 dark:bg-neutral-900 dark:text-neutral-300 dark:ring-white/10 dark:hover:text-orange-300"
                   >
                     {suggestion}
@@ -1175,13 +1482,31 @@ export function TimeBotChat({
             </motion.div>
           )}
 
+          {/* KokonutUI AI Message Queue — follow-ups typed while streaming */}
+          <AnimatePresence initial={false}>
+            {queuedMessages.length > 0 && (
+              <AiMessageQueue
+                items={queuedMessages}
+                onEdit={editQueuedMessage}
+                onRemove={removeQueuedMessage}
+                onMove={moveQueuedMessage}
+                onSendNow={sendQueuedNow}
+                isFullscreen={isFullscreen}
+              />
+            )}
+          </AnimatePresence>
+
           <ChatComposer
             ref={composerRef}
             role={role}
             isStreaming={isStreaming}
-            onSend={send}
+            onSend={handleComposerSend}
             onStop={stop}
             onClear={handleClear}
+            onNewThread={handleNewThread}
+            attachments={pendingAttachments}
+            onAddFiles={handleAddFiles}
+            onRemoveAttachment={handleRemoveAttachment}
             variant={isFullscreen ? "fullscreen" : "docked"}
             voiceLocale={settings.voiceLocale}
             onOpenVoiceMode={onOpenVoiceMode}
@@ -1230,7 +1555,7 @@ export function TimeBotChat({
               </>
             )}
           </AnimatePresence>
-        </div>
+        </FileUpload>
       </div>
 
       <ShortcutsHelp

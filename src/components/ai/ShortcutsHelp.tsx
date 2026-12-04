@@ -78,10 +78,22 @@ function buildGroups(modifier: string): ShortcutGroup[] {
     {
       label: "Mensagem",
       items: [
-        { keys: ["Enter"], description: "Enviar" },
+        {
+          keys: ["Enter"],
+          description: "Enviar (ou colocar na fila durante resposta)",
+        },
         { keys: ["Shift", "Enter"], description: "Quebrar linha" },
-        { keys: ["/"], description: "Abrir a paleta de comandos" },
-        { keys: ["↑", "↓"], description: "Navegar entre os comandos" },
+        {
+          keys: [modifier, "V"],
+          description: "Colar print ou arquivo direto no chat",
+        },
+        { keys: ["/"], description: "Abrir comandos rápidos (incl. /painel)" },
+        { keys: ["@"], description: "Mencionar um projeto" },
+        { keys: ["#"], description: "Mencionar um work item do Azure DevOps" },
+        {
+          keys: ["↑", "↓"],
+          description: "Navegar entre opções e alternativas",
+        },
       ],
     },
   ];

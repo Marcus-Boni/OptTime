@@ -477,10 +477,19 @@ export const TOURS: readonly TourDefinition[] = [
         id: "timebot",
         title: "TimeBot",
         description:
-          "Converse em português. Ele lança horas, responde sobre sua semana, monta relatórios e explica regras do produto.",
+          "Converse em português, anexe prints de agenda ou planilhas CSV/Excel e peça painéis visuais sob medida com /painel. Você pode editar mensagens criando ramificações e continuar digitando na fila enquanto ele responde.",
         target: '[data-tour="timebot-launcher"]',
         placement: "left",
-        hint: "Atalho: Ctrl/Cmd + J.",
+        hint: "Atalho: Ctrl/Cmd + J. Cole prints direto no chat com Ctrl+V.",
+      },
+      {
+        id: "timebot-attach",
+        title: "Anexar capturas e planilhas no TimeBot",
+        description:
+          "Arraste arquivos para o painel, cole um print com Ctrl+V ou use o botão de clipe para o TimeBot ler imagens, Excel, CSV e agendas .ics.",
+        target: '[data-tour="timebot-composer-attach"]',
+        placement: "top",
+        optional: true,
       },
       {
         id: "voice",
@@ -779,6 +788,17 @@ export const TOURS: readonly TourDefinition[] = [
         placement: "top",
         route: "/dashboard/settings/integrations/teams",
         roles: ADMIN_ONLY,
+      },
+      {
+        id: "teams-central-pilot",
+        title: "Testar o bot central",
+        description:
+          "Quando o piloto estiver configurado, envie um card de teste para seu chat no Teams e consulte a entrega pelo OptNotifications.",
+        target: '[data-tour="teams-central-pilot"]',
+        placement: "top",
+        route: "/dashboard/settings/integrations/teams",
+        roles: ADMIN_ONLY,
+        optional: true,
       },
       {
         id: "teams-meeting-watch",

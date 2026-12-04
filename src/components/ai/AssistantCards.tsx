@@ -12,6 +12,8 @@ import {
   Timer,
   Users,
 } from "lucide-react";
+import { GenerativeUiRenderer } from "@/components/ai/GenerativeUiRenderer";
+import { OptionListCard } from "@/components/ai/OptionListCard";
 import type {
   ApprovalsCard,
   AssistantCard,
@@ -648,9 +650,15 @@ function WorkItems({ card }: { card: WorkItemsCard }) {
 
 export interface AssistantCardViewProps {
   card: AssistantCard;
+  onPrompt?: (prompt: string) => void;
+  isStreaming?: boolean;
 }
 
-export function AssistantCardView({ card }: AssistantCardViewProps) {
+export function AssistantCardView({
+  card,
+  onPrompt,
+  isStreaming = false,
+}: AssistantCardViewProps) {
   switch (card.kind) {
     case "work_summary":
       return <WorkSummary card={card} />;
@@ -668,6 +676,16 @@ export function AssistantCardView({ card }: AssistantCardViewProps) {
       return <Projects card={card} />;
     case "work_items":
       return <WorkItems card={card} />;
+    case "generative_ui":
+      return <GenerativeUiRenderer spec={card.spec} onPrompt={onPrompt} />;
+    case "option_list":
+      return (
+        <OptionListCard
+          card={card}
+          onSelect={(responseText) => onPrompt?.(responseText)}
+          disabled={isStreaming}
+        />
+      );
     default:
       return null;
   }

@@ -1,7 +1,20 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { QueuedChatMessage } from "@/components/ai/AiMessageQueue";
 import type { AppRole } from "@/lib/access-control";
+import {
+  type ChatAttachmentPayload,
+  type MessageAttachmentMeta,
+  toAttachmentMeta,
+} from "@/lib/ai/attachments";
+import {
+  type ConversationFork,
+  forkConversationAt,
+  restoreToCheckpoint,
+  switchConversationBranch,
+  syncActiveTailIntoForks,
+} from "@/lib/ai/branches";
 import {
   EXECUTED_STORE_UPDATED_EVENT,
   getExecutedKeys,
@@ -35,6 +48,8 @@ export interface ToolActivityItem {
   name: string;
   label: string;
   status: "running" | "done" | "failed";
+  startedAt?: number;
+  durationMs?: number;
 }
 
 export interface TimeBotMessage {
@@ -44,6 +59,12 @@ export interface TimeBotMessage {
   cards: AssistantCard[];
   actions: AssistantAction[];
   tools: ToolActivityItem[];
+  /** Persisted lightweight metadata of attached files (no base64). */
+  attachments?: MessageAttachmentMeta[];
+  /** Session-only image preview data URLs keyed by attachment id. */
+  previewUrls?: Record<string, string>;
+  /** Optional thumbs-up / thumbs-down quality signal. */
+  feedback?: "up" | "down";
   provider?: ProviderName;
   error?: string;
   /** How the command that produced this turn arrived. Recorded in the audit log. */
@@ -57,6 +78,8 @@ export interface TimeBotThread {
   createdAt: number;
   updatedAt: number;
   messages: TimeBotMessage[];
+  /** Session-local branch history keyed by message index (never bloats DB). */
+  forks?: Record<string, ConversationFork<TimeBotMessage>>;
 }
 
 /** Lightweight projection used by the conversation list. */
@@ -123,7 +146,23 @@ function createMessage(
   role: TimeBotMessage["role"],
   content: string,
   inputMode: OperatorInputMode = "text",
+  attachments?: ChatAttachmentPayload[],
 ): TimeBotMessage {
+  const meta =
+    attachments && attachments.length > 0
+      ? attachments.map(toAttachmentMeta)
+      : undefined;
+  const previewUrls =
+    attachments && attachments.length > 0
+      ? Object.fromEntries(
+          attachments
+            .filter(
+              (item) => item.kind === "image" && Boolean(item.imageDataUrl),
+            )
+            .map((item) => [item.id, item.imageDataUrl as string]),
+        )
+      : undefined;
+
   return {
     id: createId(),
     role,
@@ -131,6 +170,10 @@ function createMessage(
     cards: [],
     actions: [],
     tools: [],
+    ...(meta ? { attachments: meta } : {}),
+    ...(previewUrls && Object.keys(previewUrls).length > 0
+      ? { previewUrls }
+      : {}),
     inputMode,
     createdAt: Date.now(),
   };
@@ -157,11 +200,12 @@ function deriveTitle(text: string): string {
 }
 
 function normalizeMessage(message: TimeBotMessage): TimeBotMessage {
+  const { previewUrls: _ephemeral, ...rest } = message;
   return {
-    ...message,
-    cards: message.cards ?? [],
-    actions: message.actions ?? [],
-    // Tool activity is transient — it never survives a reload.
+    ...rest,
+    cards: rest.cards ?? [],
+    actions: rest.actions ?? [],
+    // Tool activity and local preview URLs are transient — they never survive a reload.
     tools: [],
   };
 }
@@ -321,12 +365,15 @@ export function useTimeBot({ userId, activePath, enabled }: UseTimeBotOptions) {
   const [executedKeys, setExecutedKeys] = useState<string[]>(() =>
     getExecutedKeys(),
   );
+  const [queuedMessages, setQueuedMessages] = useState<QueuedChatMessage[]>([]);
 
   const abortRef = useRef<AbortController | null>(null);
   const lastUserMessageRef = useRef<string>("");
   const threadsRef = useRef<TimeBotThread[]>([]);
   const activeThreadIdRef = useRef<string>("");
   const isStreamingRef = useRef(false);
+  const queuedMessagesRef = useRef<QueuedChatMessage[]>([]);
+  const drainQueueRef = useRef<() => void>(() => {});
   const persistTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const serverSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const serverHydratedUserRef = useRef<string | null>(null);
@@ -345,6 +392,10 @@ export function useTimeBot({ userId, activePath, enabled }: UseTimeBotOptions) {
   useEffect(() => {
     isStreamingRef.current = isStreaming;
   }, [isStreaming]);
+
+  useEffect(() => {
+    queuedMessagesRef.current = queuedMessages;
+  }, [queuedMessages]);
 
   // Listen to operator executed-store updates so executed action keys sync to DB.
   useEffect(() => {
@@ -488,7 +539,10 @@ export function useTimeBot({ userId, activePath, enabled }: UseTimeBotOptions) {
         const payload: PersistedState = {
           activeThreadId,
           threads: threads.map((thread) => ({
-            ...thread,
+            id: thread.id,
+            title: thread.title,
+            createdAt: thread.createdAt,
+            updatedAt: thread.updatedAt,
             messages: thread.messages
               .slice(-MAX_PERSISTED_MESSAGES)
               .map(normalizeMessage),
@@ -668,14 +722,22 @@ export function useTimeBot({ userId, activePath, enabled }: UseTimeBotOptions) {
     setIsStreaming(false);
   }, []);
 
-  const send = useCallback(
-    async (
-      text: string,
-      inputMode: OperatorInputMode = "text",
-    ): Promise<void> => {
-      const trimmed = text.trim();
-      if (!trimmed) return;
-
+  const streamAssistantReply = useCallback(
+    async ({
+      threadId,
+      assistantMessageId,
+      messageText,
+      attachments = [],
+      history,
+      shouldDrainQueue = true,
+    }: {
+      threadId: string;
+      assistantMessageId: string;
+      messageText: string;
+      attachments?: ChatAttachmentPayload[];
+      history: Array<{ role: "user" | "assistant"; content: string }>;
+      shouldDrainQueue?: boolean;
+    }): Promise<void> => {
       if (abortRef.current) {
         abortRef.current.abort();
         abortRef.current = null;
@@ -683,60 +745,28 @@ export function useTimeBot({ userId, activePath, enabled }: UseTimeBotOptions) {
 
       isStreamingRef.current = true;
       setIsStreaming(true);
-      lastUserMessageRef.current = trimmed;
       setSuggestions([]);
-
-      const userMessage = createMessage("user", trimmed, inputMode);
-      const assistantMessage = createMessage("assistant", "", inputMode);
-
-      // Pinned once, so every later patch lands in the same conversation even
-      // if the user switches threads mid-stream.
-      let threadId = resolveTargetThreadId();
-
-      // Restoring history has not produced a conversation yet — a send fired
-      // from a mount-time effect gets one rather than being written nowhere.
-      if (!threadId) {
-        const thread = createThread();
-        threadId = thread.id;
-
-        threadsRef.current = [thread, ...threadsRef.current];
-        activeThreadIdRef.current = threadId;
-        setThreads((previous) => [thread, ...previous]);
-        setActiveThreadId(threadId);
-      }
-
-      // Snapshot before appending so the server never sees the empty reply.
-      const activeThread = threadsRef.current.find(
-        (thread) => thread.id === threadId,
-      );
-
-      const history = (activeThread?.messages ?? [])
-        .slice(-HISTORY_WINDOW)
-        .map((message) => ({ role: message.role, content: message.content }))
-        .filter((item) => item.content.length > 0);
-
-      updateThread(threadId, (thread) => ({
-        ...thread,
-        title:
-          thread.title === NEW_THREAD_TITLE
-            ? deriveTitle(trimmed)
-            : thread.title,
-        updatedAt: Date.now(),
-        messages: [...thread.messages, userMessage, assistantMessage],
-      }));
 
       const controller = new AbortController();
       abortRef.current = controller;
 
       const patch = (updater: (message: TimeBotMessage) => TimeBotMessage) => {
-        updateThread(threadId, (thread) => ({
-          ...thread,
-          updatedAt: Date.now(),
-          messages: thread.messages.map((message) =>
-            message.id === assistantMessage.id ? updater(message) : message,
-          ),
-        }));
+        updateThread(threadId, (thread) => {
+          const nextMessages = thread.messages.map((message) =>
+            message.id === assistantMessageId ? updater(message) : message,
+          );
+          return {
+            ...thread,
+            updatedAt: Date.now(),
+            messages: nextMessages,
+            forks: thread.forks
+              ? syncActiveTailIntoForks(nextMessages, thread.forks)
+              : undefined,
+          };
+        });
       };
+
+      let finishedCleanly = false;
 
       try {
         const res = await fetch("/api/ai/chat", {
@@ -746,7 +776,8 @@ export function useTimeBot({ userId, activePath, enabled }: UseTimeBotOptions) {
             "x-timezone": resolveTimeZone(),
           },
           body: JSON.stringify({
-            message: trimmed,
+            message: messageText,
+            ...(attachments.length > 0 ? { attachments } : {}),
             history,
             context: { activePath, timeZone: resolveTimeZone() },
           }),
@@ -794,6 +825,7 @@ export function useTimeBot({ userId, activePath, enabled }: UseTimeBotOptions) {
                 applyEvent(event, patch, setSuggestions);
                 if (event.type === "done") {
                   isDone = true;
+                  finishedCleanly = true;
                   try {
                     await reader.cancel();
                   } catch {
@@ -813,7 +845,15 @@ export function useTimeBot({ userId, activePath, enabled }: UseTimeBotOptions) {
             ...message,
             content: message.content || "_Resposta interrompida._",
             tools: message.tools.map((tool) =>
-              tool.status === "running" ? { ...tool, status: "done" } : tool,
+              tool.status === "running"
+                ? {
+                    ...tool,
+                    status: "done",
+                    durationMs: tool.startedAt
+                      ? Math.max(0, Date.now() - tool.startedAt)
+                      : tool.durationMs,
+                  }
+                : tool,
             ),
           }));
         } else {
@@ -827,52 +867,390 @@ export function useTimeBot({ userId, activePath, enabled }: UseTimeBotOptions) {
           }));
         }
       } finally {
-        // A preempted request settles *after* its replacement has already
-        // claimed `abortRef` and raised the streaming flag. Clearing them
-        // unconditionally stripped the live request of its abort handle and
-        // dropped the panel back to idle while it was still streaming.
         if (abortRef.current === controller) {
           abortRef.current = null;
           isStreamingRef.current = false;
           setIsStreaming(false);
           loadBriefing();
+          if (finishedCleanly && shouldDrainQueue) {
+            setTimeout(() => drainQueueRef.current(), 0);
+          }
         }
       }
     },
-    [activePath, loadBriefing, resolveTargetThreadId, updateThread],
+    [activePath, loadBriefing, updateThread],
+  );
+
+  const send = useCallback(
+    async (
+      text: string,
+      inputMode: OperatorInputMode = "text",
+      attachments: ChatAttachmentPayload[] = [],
+      options?: { preempt?: boolean },
+    ): Promise<void> => {
+      const trimmed = text.trim();
+      if (!trimmed && attachments.length === 0) return;
+
+      // Queue follow-ups when streaming unless explicitly preempted (e.g. voice hand-off or "Send now").
+      if (isStreamingRef.current && !options?.preempt) {
+        const queued: QueuedChatMessage = {
+          id: createId(),
+          text: trimmed,
+          inputMode,
+          attachments,
+        };
+        setQueuedMessages((prev) => {
+          const next = [...prev, queued];
+          queuedMessagesRef.current = next;
+          return next;
+        });
+        return;
+      }
+
+      lastUserMessageRef.current = trimmed;
+
+      const userMessage = createMessage(
+        "user",
+        trimmed,
+        inputMode,
+        attachments,
+      );
+      const assistantMessage = createMessage("assistant", "", inputMode);
+
+      // Pinned once, so every later patch lands in the same conversation even
+      // if the user switches threads mid-stream.
+      let threadId = resolveTargetThreadId();
+
+      // Restoring history has not produced a conversation yet — a send fired
+      // from a mount-time effect gets one rather than being written nowhere.
+      if (!threadId) {
+        const thread = createThread();
+        threadId = thread.id;
+
+        threadsRef.current = [thread, ...threadsRef.current];
+        activeThreadIdRef.current = threadId;
+        setThreads((previous) => [thread, ...previous]);
+        setActiveThreadId(threadId);
+      }
+
+      // Snapshot before appending so the server never sees the empty reply.
+      const activeThread = threadsRef.current.find(
+        (thread) => thread.id === threadId,
+      );
+
+      const history = (activeThread?.messages ?? [])
+        .slice(-HISTORY_WINDOW)
+        .map((message) => ({ role: message.role, content: message.content }))
+        .filter((item) => item.content.length > 0);
+
+      const titleSeed = trimmed || attachments[0]?.name || NEW_THREAD_TITLE;
+
+      updateThread(threadId, (thread) => {
+        const nextMessages = [
+          ...thread.messages,
+          userMessage,
+          assistantMessage,
+        ];
+        return {
+          ...thread,
+          title:
+            thread.title === NEW_THREAD_TITLE
+              ? deriveTitle(titleSeed)
+              : thread.title,
+          updatedAt: Date.now(),
+          messages: nextMessages,
+          forks: thread.forks
+            ? syncActiveTailIntoForks(nextMessages, thread.forks)
+            : undefined,
+        };
+      });
+
+      await streamAssistantReply({
+        threadId,
+        assistantMessageId: assistantMessage.id,
+        messageText: trimmed,
+        attachments,
+        history,
+      });
+    },
+    [resolveTargetThreadId, streamAssistantReply, updateThread],
+  );
+
+  // Drain the next queued follow-up automatically once a stream settles cleanly.
+  useEffect(() => {
+    drainQueueRef.current = () => {
+      if (isStreamingRef.current) return;
+      const [nextItem, ...rest] = queuedMessagesRef.current;
+      if (!nextItem) return;
+      queuedMessagesRef.current = rest;
+      setQueuedMessages(rest);
+      void send(nextItem.text, nextItem.inputMode, nextItem.attachments, {
+        preempt: true,
+      });
+    };
+  }, [send]);
+
+  const editQueuedMessage = useCallback((id: string, nextText: string) => {
+    setQueuedMessages((prev) => {
+      const next = prev.map((item) =>
+        item.id === id ? { ...item, text: nextText } : item,
+      );
+      queuedMessagesRef.current = next;
+      return next;
+    });
+  }, []);
+
+  const removeQueuedMessage = useCallback((id: string) => {
+    setQueuedMessages((prev) => {
+      const next = prev.filter((item) => item.id !== id);
+      queuedMessagesRef.current = next;
+      return next;
+    });
+  }, []);
+
+  const moveQueuedMessage = useCallback(
+    (id: string, direction: "up" | "down") => {
+      setQueuedMessages((prev) => {
+        const index = prev.findIndex((item) => item.id === id);
+        if (index < 0) return prev;
+        const target = direction === "up" ? index - 1 : index + 1;
+        if (target < 0 || target >= prev.length) return prev;
+        const copy = [...prev];
+        const [moved] = copy.splice(index, 1);
+        if (!moved) return prev;
+        copy.splice(target, 0, moved);
+        queuedMessagesRef.current = copy;
+        return copy;
+      });
+    },
+    [],
+  );
+
+  const sendQueuedNow = useCallback(
+    (id: string) => {
+      const target = queuedMessagesRef.current.find((item) => item.id === id);
+      if (!target) return;
+      const rest = queuedMessagesRef.current.filter((item) => item.id !== id);
+      queuedMessagesRef.current = rest;
+      setQueuedMessages(rest);
+      void send(target.text, target.inputMode, target.attachments, {
+        preempt: true,
+      });
+    },
+    [send],
+  );
+
+  /**
+   * Edits any prior user message in place, creating a new branch while keeping
+   * the previous conversation tail reachable via `< 1 / 2 >` BranchPicker.
+   */
+  const editAndResend = useCallback(
+    async (messageIndex: number, nextContent: string): Promise<void> => {
+      const trimmed = nextContent.trim();
+      if (!trimmed || isStreamingRef.current) return;
+
+      const threadId = resolveTargetThreadId();
+      const thread = threadsRef.current.find((item) => item.id === threadId);
+      if (!thread) return;
+
+      const original = thread.messages[messageIndex];
+      if (!original || original.role !== "user") return;
+
+      const history = thread.messages
+        .slice(0, messageIndex)
+        .slice(-HISTORY_WINDOW)
+        .map((message) => ({ role: message.role, content: message.content }))
+        .filter((item) => item.content.length > 0);
+
+      const editedUser = createMessage("user", trimmed, "text");
+      const assistantMessage = createMessage("assistant", "", "text");
+
+      updateThread(threadId, (current) => {
+        const forked = forkConversationAt(
+          current.messages,
+          current.forks ?? {},
+          messageIndex,
+          [editedUser, assistantMessage],
+        );
+        return {
+          ...current,
+          updatedAt: Date.now(),
+          messages: forked.messages,
+          forks: forked.forks,
+        };
+      });
+
+      lastUserMessageRef.current = trimmed;
+      await streamAssistantReply({
+        threadId,
+        assistantMessageId: assistantMessage.id,
+        messageText: trimmed,
+        history,
+      });
+    },
+    [resolveTargetThreadId, streamAssistantReply, updateThread],
+  );
+
+  /**
+   * Regenerates an assistant response as a sibling version (`< 2 / 2 >`)
+   * instead of destroying the prior answer.
+   */
+  const regenerateAt = useCallback(
+    async (assistantIndex: number): Promise<void> => {
+      if (isStreamingRef.current) return;
+
+      const threadId = resolveTargetThreadId();
+      const thread = threadsRef.current.find((item) => item.id === threadId);
+      if (!thread) return;
+
+      const targetAssistant = thread.messages[assistantIndex];
+      if (!targetAssistant || targetAssistant.role !== "assistant") return;
+
+      // Locate the preceding user message that prompted this reply.
+      let userIndex = assistantIndex - 1;
+      while (userIndex >= 0 && thread.messages[userIndex]?.role !== "user") {
+        userIndex -= 1;
+      }
+      const promptMessage = userIndex >= 0 ? thread.messages[userIndex] : null;
+      if (!promptMessage) return;
+
+      const history = thread.messages
+        .slice(0, userIndex)
+        .slice(-HISTORY_WINDOW)
+        .map((message) => ({ role: message.role, content: message.content }))
+        .filter((item) => item.content.length > 0);
+
+      const freshAssistant = createMessage(
+        "assistant",
+        "",
+        promptMessage.inputMode ?? "text",
+      );
+
+      updateThread(threadId, (current) => {
+        const forked = forkConversationAt(
+          current.messages,
+          current.forks ?? {},
+          assistantIndex,
+          [freshAssistant],
+        );
+        return {
+          ...current,
+          updatedAt: Date.now(),
+          messages: forked.messages,
+          forks: forked.forks,
+        };
+      });
+
+      await streamAssistantReply({
+        threadId,
+        assistantMessageId: freshAssistant.id,
+        messageText: promptMessage.content,
+        history,
+      });
+    },
+    [resolveTargetThreadId, streamAssistantReply, updateThread],
   );
 
   const retryLast = useCallback(() => {
-    if (isStreamingRef.current || !lastUserMessageRef.current) return;
+    const threadId = resolveTargetThreadId();
+    const thread = threadsRef.current.find((item) => item.id === threadId);
+    if (!thread || thread.messages.length === 0) return;
 
-    // Drop the failed exchange before replaying it.
-    updateActiveThread((thread) => {
-      const next = [...thread.messages];
+    const lastIdx = thread.messages.length - 1;
+    if (thread.messages[lastIdx]?.role === "assistant") {
+      void regenerateAt(lastIdx);
+    }
+  }, [regenerateAt, resolveTargetThreadId]);
 
-      while (next.length > 0 && next[next.length - 1]?.role === "assistant") {
-        next.pop();
-      }
-      if (next.length > 0 && next[next.length - 1]?.role === "user") {
-        next.pop();
-      }
+  const switchBranch = useCallback(
+    (atIndex: number, targetVariantIndex: number) => {
+      if (isStreamingRef.current) return;
+      updateActiveThread((thread) => {
+        const switched = switchConversationBranch(
+          thread.messages,
+          thread.forks ?? {},
+          atIndex,
+          targetVariantIndex,
+        );
+        return {
+          ...thread,
+          updatedAt: Date.now(),
+          messages: switched.messages,
+          forks: switched.forks,
+        };
+      });
+    },
+    [updateActiveThread],
+  );
 
-      return { ...thread, messages: next };
-    });
+  const restoreCheckpoint = useCallback(
+    (inclusiveEndIndex: number): (() => void) | null => {
+      if (isStreamingRef.current) return null;
+      const threadId = resolveTargetThreadId();
+      const thread = threadsRef.current.find((item) => item.id === threadId);
+      if (!thread) return null;
 
-    const message = lastUserMessageRef.current;
-    setTimeout(() => {
-      send(message);
-    }, 0);
-  }, [send, updateActiveThread]);
+      const snapshotMessages = thread.messages;
+      const snapshotForks = thread.forks;
+
+      updateThread(threadId, (current) => {
+        const restored = restoreToCheckpoint(
+          current.messages,
+          current.forks ?? {},
+          inclusiveEndIndex,
+        );
+        return {
+          ...current,
+          updatedAt: Date.now(),
+          messages: restored.messages,
+          forks: restored.forks,
+        };
+      });
+
+      return () => {
+        updateThread(threadId, (current) => ({
+          ...current,
+          updatedAt: Date.now(),
+          messages: snapshotMessages,
+          forks: snapshotForks,
+        }));
+      };
+    },
+    [resolveTargetThreadId, updateThread],
+  );
+
+  const setMessageFeedback = useCallback(
+    (messageId: string, feedback: "up" | "down" | null) => {
+      updateActiveThread((thread) => {
+        const nextMessages = thread.messages.map((message) =>
+          message.id === messageId
+            ? { ...message, feedback: feedback ?? undefined }
+            : message,
+        );
+        return {
+          ...thread,
+          updatedAt: Date.now(),
+          messages: nextMessages,
+          forks: thread.forks
+            ? syncActiveTailIntoForks(nextMessages, thread.forks)
+            : undefined,
+        };
+      });
+    },
+    [updateActiveThread],
+  );
 
   /** Empty the current conversation without losing its place in the history. */
   const clear = useCallback(() => {
     stop();
+    queuedMessagesRef.current = [];
+    setQueuedMessages([]);
     updateActiveThread((thread) => ({
       ...thread,
       title: NEW_THREAD_TITLE,
       updatedAt: Date.now(),
       messages: [],
+      forks: undefined,
     }));
     setSuggestions(briefing?.suggestions ?? []);
   }, [briefing?.suggestions, stop, updateActiveThread]);
@@ -992,7 +1370,9 @@ export function useTimeBot({ userId, activePath, enabled }: UseTimeBotOptions) {
 
   return {
     messages,
+    activeForks: activeThread?.forks,
     isStreaming,
+    queuedMessages,
     suggestions,
     briefing,
     isLoadingBriefing,
@@ -1002,6 +1382,15 @@ export function useTimeBot({ userId, activePath, enabled }: UseTimeBotOptions) {
     send,
     stop,
     retryLast,
+    regenerateAt,
+    editAndResend,
+    switchBranch,
+    restoreCheckpoint,
+    setMessageFeedback,
+    editQueuedMessage,
+    removeQueuedMessage,
+    moveQueuedMessage,
+    sendQueuedNow,
     clear,
     newThread,
     selectThread,
@@ -1038,6 +1427,7 @@ function applyEvent(
             name: event.name,
             label: event.label,
             status: "running",
+            startedAt: Date.now(),
           },
         ],
       }));
@@ -1052,6 +1442,9 @@ function applyEvent(
                 ...tool,
                 label: event.label,
                 status: event.ok ? "done" : "failed",
+                durationMs: tool.startedAt
+                  ? Math.max(0, Date.now() - tool.startedAt)
+                  : undefined,
               }
             : tool,
         ),

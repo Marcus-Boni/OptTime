@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { ActorContext } from "@/lib/access-control";
+import type { ChatAttachmentPayload } from "@/lib/ai/attachments";
 import {
   type AssistantSnapshot,
   buildAssistantSnapshot,
@@ -41,6 +42,7 @@ const MAX_HISTORY_MESSAGES = 12;
 
 export interface RunAgentOptions {
   message: string;
+  attachments?: ChatAttachmentPayload[];
   history: ChatMessage[];
   user: AgentUserContext;
   actor: ActorContext;
@@ -98,6 +100,7 @@ export async function* runAgent(
 ): AsyncGenerator<AgentEvent> {
   const {
     message,
+    attachments = [],
     history,
     user,
     actor,
@@ -141,6 +144,7 @@ export async function* runAgent(
       const stream = runProvider({
         provider,
         message,
+        attachments,
         history,
         user,
         snapshot,
@@ -253,6 +257,7 @@ export async function* runAgent(
 interface RunProviderOptions {
   provider: ChatProvider;
   message: string;
+  attachments: ChatAttachmentPayload[];
   history: ChatMessage[];
   user: AgentUserContext;
   snapshot: AssistantSnapshot;
@@ -276,6 +281,7 @@ async function* runProvider(
   const {
     provider,
     message,
+    attachments,
     history,
     user,
     snapshot,
@@ -308,7 +314,11 @@ async function* runProvider(
         role: item.role === "assistant" ? "assistant" : "user",
         content: item.content,
       })),
-    { role: "user", content: message },
+    {
+      role: "user",
+      content: message,
+      ...(attachments.length > 0 ? { attachments } : {}),
+    },
   ];
 
   yield {

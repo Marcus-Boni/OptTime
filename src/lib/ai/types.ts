@@ -4,6 +4,8 @@
  */
 
 import type { AppRole } from "@/lib/access-control";
+import type { ChatAttachmentPayload } from "@/lib/ai/attachments";
+import type { GenerativeUiSpec } from "@/lib/ai/generative-ui/catalog";
 import type { UiCommandId } from "@/lib/ai/operator/ui-commands";
 
 export type ProviderName = "foundry" | "local_fallback";
@@ -55,6 +57,8 @@ export interface ToolCallResult {
 export interface AgentTurn {
   role: "user" | "assistant" | "tool";
   content?: string;
+  /** Multimodal attachments supplied on the current user turn (images/files). */
+  attachments?: ChatAttachmentPayload[];
   /** Present on assistant turns that requested tools. */
   toolCalls?: ToolCall[];
   /** Ephemeral Responses output replayed with tool results; never stored in chat history. */
@@ -186,6 +190,28 @@ export interface WorkItemsCard {
   }>;
 }
 
+export interface GenerativeUiCard {
+  kind: "generative_ui";
+  spec: GenerativeUiSpec;
+}
+
+export interface OptionListItem {
+  id: string;
+  label: string;
+  description?: string;
+  meta?: string;
+}
+
+export interface OptionListCard {
+  kind: "option_list";
+  id: string;
+  prompt: string;
+  description?: string;
+  selectionMode: "single" | "multiple";
+  allowCustom?: boolean;
+  options: OptionListItem[];
+}
+
 export type AssistantCard =
   | WorkSummaryCard
   | TimesheetStatusCard
@@ -194,7 +220,9 @@ export type AssistantCard =
   | TeamOverviewCard
   | TimerCard
   | ProjectsCard
-  | WorkItemsCard;
+  | WorkItemsCard
+  | GenerativeUiCard
+  | OptionListCard;
 
 // ─── Write actions (human-in-the-loop confirmation) ──────────────────
 

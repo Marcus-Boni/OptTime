@@ -1,4 +1,5 @@
 import { and, desc, eq, notInArray, sql } from "drizzle-orm";
+import type { MessageAttachmentMeta } from "@/lib/ai/attachments";
 import type { OperatorInputMode } from "@/lib/ai/operator/types";
 import type {
   AssistantAction,
@@ -23,6 +24,8 @@ export interface PersistedTimeBotMessage {
   content: string;
   cards: AssistantCard[];
   actions: AssistantAction[];
+  attachments?: MessageAttachmentMeta[];
+  feedback?: "up" | "down";
   provider?: ProviderName;
   error?: string;
   inputMode?: OperatorInputMode;
@@ -108,6 +111,25 @@ function sanitizeMessage(
     actions: Array.isArray(raw.actions)
       ? (raw.actions.slice(0, 30) as unknown as AssistantAction[])
       : [],
+    ...(Array.isArray(raw.attachments) && raw.attachments.length > 0
+      ? {
+          attachments: raw.attachments.slice(0, 4).map((att) => ({
+            id: String(att.id),
+            name: String(att.name).slice(0, 200),
+            mimeType: String(att.mimeType).slice(0, 140),
+            size: Number.isFinite(att.size)
+              ? Math.max(0, Math.trunc(att.size))
+              : 0,
+            kind: att.kind,
+            ...(att.summary
+              ? { summary: String(att.summary).slice(0, 120) }
+              : {}),
+          })),
+        }
+      : {}),
+    ...(raw.feedback === "up" || raw.feedback === "down"
+      ? { feedback: raw.feedback }
+      : {}),
     ...(raw.provider ? { provider: raw.provider } : {}),
     ...(raw.error ? { error: String(raw.error).slice(0, 1000) } : {}),
     ...(raw.inputMode ? { inputMode: raw.inputMode } : {}),

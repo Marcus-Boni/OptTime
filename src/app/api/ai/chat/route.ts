@@ -51,7 +51,11 @@ export async function POST(req: Request): Promise<Response> {
       );
     }
 
-    const { message, history, context } = parsed.data;
+    const { message, attachments, history, context } = parsed.data;
+    const effectiveMessage =
+      message.trim().length > 0
+        ? message
+        : "Analise os arquivos anexados e me mostre os pontos principais ou ações sugeridas.";
     const actor = getActorContext(session.user);
 
     const profile = await db.query.user.findFirst({
@@ -95,7 +99,8 @@ export async function POST(req: Request): Promise<Response> {
       async start(controller) {
         try {
           for await (const event of runAgent({
-            message,
+            message: effectiveMessage,
+            attachments,
             history,
             user: agentUser,
             actor,

@@ -5,6 +5,7 @@ import {
   filterProjectsByQuery,
   normalizeProjectText,
   resolveProjectReference,
+  resolveReadableProjectReference,
 } from "@/lib/ai/project-match";
 
 const projects = [
@@ -83,5 +84,112 @@ assert.deepEqual(expandProjectReferences([undefined], projects), [undefined]);
 assert.equal(filterProjectsByQuery("Diagnostico Patio", projects).length, 2);
 assert.equal(filterProjectsByQuery("", projects).length, projects.length);
 assert.equal(filterProjectsByQuery("inexistente xyz", projects).length, 0);
+
+// Leitura (get_work_summary / list_time_entries): nome parcial, frase com
+// prefixo ("projeto ...", "setor de ..."), clientName e prioridade para ativos.
+const readableProjects = [
+  {
+    id: "ce-active",
+    name: "Cidade Engenharia – Painel Estratégico",
+    code: "CIDENG-PE",
+    status: "active",
+    clientName: "Cidade Engenharia",
+  },
+  {
+    id: "ce-archived",
+    name: "Cidade Engenharia – Fase 1",
+    code: "CIDENG-F1",
+    status: "archived",
+    clientName: "Cidade Engenharia",
+  },
+  {
+    id: "sicoob",
+    name: "SICOOB – Gestão de Projetos Sociais",
+    code: "SICOOB-GPS",
+    status: "active",
+    clientName: "SICOOB",
+  },
+  {
+    id: "acme-portal",
+    name: "Portal de Vendas",
+    code: "PV-01",
+    status: "active",
+    clientName: "Acme Corp",
+  },
+  {
+    id: "legacy",
+    name: "Legado Financeiro 2024",
+    code: "LEG-24",
+    status: "archived",
+    clientName: null,
+  },
+];
+
+// Nome parcial prioriza projeto ativo em vez de gerar ambiguidade com arquivado.
+assert.equal(
+  resolveReadableProjectReference("Cidade Engenharia", readableProjects).project
+    ?.id,
+  "ce-active",
+);
+// Frases naturais do usuário ("projeto ...", "setor de ...").
+assert.equal(
+  resolveReadableProjectReference(
+    "no projeto cidade engenharia",
+    readableProjects,
+  ).project?.id,
+  "ce-active",
+);
+assert.equal(
+  resolveReadableProjectReference("setor de engenharia", readableProjects)
+    .project?.id,
+  "ce-active",
+);
+// Referência explícita (nome exato ou ID) ainda alcança projeto arquivado.
+assert.equal(
+  resolveReadableProjectReference(
+    "Cidade Engenharia – Fase 1",
+    readableProjects,
+  ).project?.id,
+  "ce-archived",
+);
+assert.equal(
+  resolveReadableProjectReference("ce-archived", readableProjects).project?.id,
+  "ce-archived",
+);
+// Histórico: projeto apenas arquivado continua encontrável por nome parcial.
+assert.equal(
+  resolveReadableProjectReference("Legado Financeiro", readableProjects).project
+    ?.id,
+  "legacy",
+);
+// Fallback por clientName quando o nome do projeto não contém o cliente.
+assert.equal(
+  resolveReadableProjectReference("Acme Corp", readableProjects).project?.id,
+  "acme-portal",
+);
+// Dois projetos ativos com o mesmo prefixo retornam ambíguo (nunca 0min silencioso).
+const twoLiveProjects = [
+  ...readableProjects,
+  {
+    id: "ce-mobile",
+    name: "Cidade Engenharia – App Mobile",
+    code: "CIDENG-MOB",
+    status: "active",
+    clientName: "Cidade Engenharia",
+  },
+];
+const ambiguousLive = resolveReadableProjectReference(
+  "Cidade Engenharia",
+  twoLiveProjects,
+);
+assert.equal(ambiguousLive.project, null);
+assert.equal(ambiguousLive.tier, "ambiguous");
+assert.equal(ambiguousLive.candidates.length, 2);
+
+// Projeto inexistente retorna none (ferramentas reportam project_not_found).
+assert.equal(
+  resolveReadableProjectReference("Projeto Fantasma", readableProjects).tier,
+  "none",
+);
 
 console.log("verify-ai-project-match: ok");

@@ -1,5 +1,6 @@
 import type { AssistantSnapshot } from "@/lib/ai/context";
 import { parseDurationText } from "@/lib/ai/duration";
+import { normalizeProjectText } from "@/lib/ai/project-match";
 import {
   getActiveTimerTool,
   getPendingApprovalsTool,
@@ -193,15 +194,21 @@ export async function runFallbackAssistant(
     /lançamento|lancamento|entradas|o que registrei|meus registros/.test(text)
   ) {
     const period = resolvePeriodFromText(text);
-    await listTimeEntriesTool.execute({ period }, ctx);
+    const projectHint = findMentionedProject(text, snapshot.topProjects);
+    await listTimeEntriesTool.execute(
+      { period, project: projectHint?.id },
+      ctx,
+    );
     return {
       toolName: listTimeEntriesTool.name,
-      text: "Estes são os seus lançamentos do período.",
+      text: projectHint
+        ? `Estes são os seus lançamentos em **${projectHint.name}** no período.`
+        : "Estes são os seus lançamentos do período.",
     };
   }
 
   // 9. Projects.
-  if (/projeto/.test(text) && !/hora/.test(text)) {
+  if (/projeto/.test(text) && !/hora|tempo|quanto|gastei/.test(text)) {
     await listProjectsTool.execute({}, ctx);
     return {
       toolName: listProjectsTool.name,
@@ -211,13 +218,32 @@ export async function runFallbackAssistant(
 
   // 10. Hours / summary / productivity.
   if (
-    /hora|resumo|quanto|total|produtiv|relat[óo]rio|semana|m[êe]s/.test(text)
+    /hora|tempo|resumo|quanto|total|produtiv|relat[óo]rio|semana|m[êe]s/.test(
+      text,
+    )
   ) {
     const period = resolvePeriodFromText(text);
-    const result = await getWorkSummaryTool.execute({ period }, ctx);
+    const projectHint = findMentionedProject(text, snapshot.topProjects);
+    const result = await getWorkSummaryTool.execute(
+      { period, project: projectHint?.id },
+      ctx,
+    );
     const total = readString(result.data, "totalFormatted");
-    const balance = readNumber(result.data, "balanceMinutes");
+    const balanceRaw =
+      result.data &&
+      typeof result.data === "object" &&
+      "balanceMinutes" in result.data
+        ? (result.data as { balanceMinutes: number | null }).balanceMinutes
+        : null;
 
+    if (projectHint) {
+      return {
+        toolName: getWorkSummaryTool.name,
+        text: `Você registrou **${total}** em **${projectHint.name}** no período.`,
+      };
+    }
+
+    const balance = typeof balanceRaw === "number" ? balanceRaw : 0;
     const balanceText =
       balance >= 0
         ? `**${formatDuration(balance)}** acima da meta`
@@ -284,6 +310,30 @@ function resolvePeriodFromText(text: string) {
   if (/m[êe]s passado|m[êe]s anterior/.test(text)) return "last_month" as const;
   if (/este m[êe]s|no m[êe]s|mensal/.test(text)) return "this_month" as const;
   return "this_week" as const;
+}
+
+function findMentionedProject(
+  text: string,
+  projects: AssistantSnapshot["topProjects"],
+): AssistantSnapshot["topProjects"][number] | null {
+  const normalizedText = normalizeProjectText(text);
+  if (!normalizedText) return null;
+
+  for (const project of projects) {
+    const name = normalizeProjectText(project.name);
+    const code = normalizeProjectText(project.code);
+    if (
+      (name && normalizedText.includes(name)) ||
+      (code && normalizedText.includes(code))
+    ) {
+      return project;
+    }
+    const prefix = normalizeProjectText(project.name.split(/[–—-]/)[0] ?? "");
+    if (prefix.length >= 4 && normalizedText.includes(prefix)) {
+      return project;
+    }
+  }
+  return null;
 }
 
 /** Strips the duration and filler verbs so the description reads cleanly. */

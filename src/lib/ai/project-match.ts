@@ -6,10 +6,17 @@
  * então a comparação precisa ser normalizada e tolerar erros pequenos.
  */
 
+import { isLiveProjectStatus } from "@/lib/projects/phases";
+
 export interface MatchableProject {
   id: string;
   name: string;
   code: string;
+}
+
+export interface ReadableMatchableProject extends MatchableProject {
+  status?: string | null;
+  clientName?: string | null;
 }
 
 export type ProjectMatchTier =
@@ -213,4 +220,111 @@ export function filterProjectsByQuery<T extends MatchableProject>(
         tokenCoverage(tokenize(term), project) >= FUZZY_MIN_COVERAGE,
     );
   });
+}
+
+const LEADING_PROJECT_FILLER =
+  /^(?:(?:n[oa]s?|d[oa]s?|em|para|pelo|pela)\s+)?(?:projetos?|clientes?|setor(?:es)?(?:\s+d[eo])?)\s+/i;
+
+function stripLeadingProjectFiller(reference: string): string {
+  return reference.trim().replace(LEADING_PROJECT_FILLER, "").trim();
+}
+
+function resolveWithClientNameFallback<T extends ReadableMatchableProject>(
+  reference: string,
+  pool: T[],
+): ProjectMatchResult<T> {
+  const withClient = pool.filter((project) =>
+    Boolean(project.clientName?.trim()),
+  );
+  if (withClient.length === 0) {
+    return { project: null, tier: "none", candidates: [] };
+  }
+
+  const originalById = new Map(
+    withClient.map((project) => [project.id, project]),
+  );
+  const projected = withClient.map((project) => ({
+    id: project.id,
+    name: `${project.clientName ?? ""} ${project.name}`.trim(),
+    code: project.code,
+  }));
+
+  const matched = resolveProjectReference(reference, projected);
+  return {
+    project: matched.project
+      ? (originalById.get(matched.project.id) ?? null)
+      : null,
+    tier: matched.tier,
+    candidates: matched.candidates
+      .map((candidate) => originalById.get(candidate.id))
+      .filter((candidate): candidate is T => Boolean(candidate)),
+  };
+}
+
+function resolvePoolForRead<T extends ReadableMatchableProject>(
+  reference: string,
+  pool: T[],
+): ProjectMatchResult<T> {
+  const direct = resolveProjectReference(reference, pool);
+  if (direct.tier !== "none") return direct;
+
+  const stripped = stripLeadingProjectFiller(reference);
+  if (stripped && stripped.toLowerCase() !== reference.toLowerCase()) {
+    const strippedMatch = resolveProjectReference(stripped, pool);
+    if (strippedMatch.tier !== "none") return strippedMatch;
+
+    const strippedClientMatch = resolveWithClientNameFallback(stripped, pool);
+    if (strippedClientMatch.tier !== "none") return strippedClientMatch;
+  }
+
+  return resolveWithClientNameFallback(reference, pool);
+}
+
+/**
+ * Resolução de projeto para ferramentas de leitura (resumo de horas e listagem
+ * de lançamentos). Aceita UUID, código, nome parcial/completo, frases com
+ * prefixos ("projeto X", "setor de X") e `clientName`, priorizando projetos
+ * ativos/abertos em consultas parciais sem perder projetos arquivados/históricos.
+ */
+export function resolveReadableProjectReference<
+  T extends ReadableMatchableProject,
+>(reference: string | undefined | null, projects: T[]): ProjectMatchResult<T> {
+  const none: ProjectMatchResult<T> = {
+    project: null,
+    tier: "none",
+    candidates: [],
+  };
+  const trimmed = reference?.trim();
+  if (!trimmed || projects.length === 0) return none;
+
+  // 1. Exact ID match across every accessible project (any status).
+  const byId = projects.find((project) => project.id === trimmed);
+  if (byId) return { project: byId, tier: "id", candidates: [byId] };
+
+  // 2. Exact name/code match across every accessible project (preserves
+  // explicit queries for an archived phase over fuzzy matches on a live phase).
+  const needle = normalizeProjectText(trimmed);
+  if (needle) {
+    const exact = projects.filter(
+      (project) =>
+        normalizeProjectText(project.name) === needle ||
+        normalizeProjectText(project.code) === needle,
+    );
+    if (exact.length === 1) {
+      return { project: exact[0], tier: "exact", candidates: exact };
+    }
+  }
+
+  // 3. Prefer live (active/open) projects for partial/fuzzy queries so an old
+  // archived phase does not cause false ambiguity against the active project.
+  const liveProjects = projects.filter(
+    (project) => !project.status || isLiveProjectStatus(project.status),
+  );
+  if (liveProjects.length > 0 && liveProjects.length < projects.length) {
+    const liveMatch = resolvePoolForRead(trimmed, liveProjects);
+    if (liveMatch.tier !== "none") return liveMatch;
+  }
+
+  // 4. Fall back to every accessible project (including archived/completed).
+  return resolvePoolForRead(trimmed, projects);
 }

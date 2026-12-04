@@ -1,4 +1,49 @@
 import { z } from "zod";
+import {
+  MAX_ATTACHMENT_BYTES,
+  MAX_ATTACHMENTS_PER_MESSAGE,
+  MAX_EXTRACTED_TEXT_CHARS,
+  MAX_IMAGE_DATA_URL_CHARS,
+} from "@/lib/ai/attachments";
+
+export const attachmentKindSchema = z.union([
+  z.literal("image"),
+  z.literal("spreadsheet"),
+  z.literal("calendar"),
+  z.literal("document"),
+]);
+
+export const chatAttachmentSchema = z.object({
+  id: z.string().min(1).max(128),
+  name: z.string().min(1).max(200),
+  mimeType: z.string().min(1).max(140),
+  size: z.number().int().nonnegative().max(MAX_ATTACHMENT_BYTES),
+  kind: attachmentKindSchema,
+  summary: z.string().max(120).optional(),
+  imageDataUrl: z
+    .string()
+    .max(MAX_IMAGE_DATA_URL_CHARS)
+    .regex(
+      /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/,
+      "Formato de imagem inválido",
+    )
+    .optional(),
+  extractedText: z
+    .string()
+    .max(MAX_EXTRACTED_TEXT_CHARS + 2000)
+    .optional(),
+});
+
+export type ChatAttachmentInput = z.infer<typeof chatAttachmentSchema>;
+
+export const persistedAttachmentMetaSchema = z.object({
+  id: z.string().min(1).max(128),
+  name: z.string().min(1).max(200),
+  mimeType: z.string().min(1).max(140),
+  size: z.number().int().nonnegative().max(MAX_ATTACHMENT_BYTES),
+  kind: attachmentKindSchema,
+  summary: z.string().max(120).optional(),
+});
 
 export const chatMessageSchema = z.object({
   role: z.enum(["user", "assistant", "system"]),
@@ -7,16 +52,29 @@ export const chatMessageSchema = z.object({
 
 export type ChatMessage = z.infer<typeof chatMessageSchema>;
 
-export const chatRequestSchema = z.object({
-  message: z.string().min(1, "A mensagem não pode estar vazia").max(2000),
-  history: z.array(chatMessageSchema).max(40).optional().default([]),
-  context: z
-    .object({
-      activePath: z.string().max(200).optional(),
-      timeZone: z.string().max(60).optional(),
-    })
-    .optional(),
-});
+export const chatRequestSchema = z
+  .object({
+    message: z.string().max(2000).default(""),
+    attachments: z
+      .array(chatAttachmentSchema)
+      .max(MAX_ATTACHMENTS_PER_MESSAGE)
+      .optional()
+      .default([]),
+    history: z.array(chatMessageSchema).max(40).optional().default([]),
+    context: z
+      .object({
+        activePath: z.string().max(200).optional(),
+        timeZone: z.string().max(60).optional(),
+      })
+      .optional(),
+  })
+  .refine(
+    (data) => data.message.trim().length > 0 || data.attachments.length > 0,
+    {
+      message: "Envie uma mensagem ou anexe ao menos um arquivo.",
+      path: ["message"],
+    },
+  );
 
 export type ChatRequest = z.infer<typeof chatRequestSchema>;
 
@@ -51,6 +109,11 @@ export const persistedTimeBotMessageSchema = z.object({
   content: z.string().max(32000),
   cards: z.array(z.record(z.string(), z.unknown())).max(30).default([]),
   actions: z.array(z.record(z.string(), z.unknown())).max(30).default([]),
+  attachments: z
+    .array(persistedAttachmentMetaSchema)
+    .max(MAX_ATTACHMENTS_PER_MESSAGE)
+    .optional(),
+  feedback: z.union([z.literal("up"), z.literal("down")]).optional(),
   provider: z
     .union([z.literal("foundry"), z.literal("local_fallback")])
     .optional(),

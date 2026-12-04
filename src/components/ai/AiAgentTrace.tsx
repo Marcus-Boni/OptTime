@@ -12,10 +12,59 @@ import {
   motion,
   type Variants,
 } from "framer-motion";
-import { ChevronDown } from "lucide-react";
+import {
+  ChevronDown,
+  Clock,
+  Compass,
+  FileText,
+  FolderKanban,
+  Layers,
+  ListFilter,
+  Sparkles,
+  Users,
+} from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import type { ToolActivityItem } from "@/hooks/use-timebot";
 import { cn } from "@/lib/utils";
+
+function formatElapsedMs(ms: number): string {
+  if (ms < 1000) return `${Math.max(100, Math.round(ms / 100) * 100)}ms`;
+  return `${(ms / 1000).toFixed(1)}s`;
+}
+
+function ToolCategoryIcon({ name }: { name: string }) {
+  const iconClass = "h-3 w-3 shrink-0 text-neutral-400 dark:text-neutral-500";
+  if (name === "present_visual_view") {
+    return <Layers className={iconClass} aria-hidden="true" />;
+  }
+  if (name === "ask_user_choice") {
+    return <ListFilter className={iconClass} aria-hidden="true" />;
+  }
+  if (name.includes("project") || name.includes("work_item")) {
+    return <FolderKanban className={iconClass} aria-hidden="true" />;
+  }
+  if (
+    name.includes("team") ||
+    name.includes("approval") ||
+    name.includes("notify")
+  ) {
+    return <Users className={iconClass} aria-hidden="true" />;
+  }
+  if (name.includes("navigate") || name.includes("ui_command")) {
+    return <Compass className={iconClass} aria-hidden="true" />;
+  }
+  if (name.includes("report") || name.includes("timesheet")) {
+    return <FileText className={iconClass} aria-hidden="true" />;
+  }
+  if (
+    name.includes("time") ||
+    name.includes("timer") ||
+    name.includes("work_summary")
+  ) {
+    return <Clock className={iconClass} aria-hidden="true" />;
+  }
+  return <Sparkles className={iconClass} aria-hidden="true" />;
+}
 
 const EASE_OUT: [number, number, number, number] = [0.23, 1, 0.32, 1];
 const WAVE_STEP = 0.055;
@@ -294,13 +343,26 @@ export function AiAgentTrace({
   const shouldAutoCollapse = isAllDone && collapseWhenDone && !failed;
   const [isOpen, setIsOpen] = useState(!shouldAutoCollapse);
   const [prevAutoCollapse, setPrevAutoCollapse] = useState(shouldAutoCollapse);
+  const [now, setNow] = useState(() => Date.now());
 
   if (prevAutoCollapse !== shouldAutoCollapse) {
     setPrevAutoCollapse(shouldAutoCollapse);
     setIsOpen(!shouldAutoCollapse);
   }
 
+  useEffect(() => {
+    if (!running) return;
+    const timer = setInterval(() => setNow(Date.now()), 200);
+    return () => clearInterval(timer);
+  }, [running]);
+
   if (tools.length === 0) return null;
+
+  const totalDurationMs = tools.reduce((sum, tool) => {
+    if (typeof tool.durationMs === "number") return sum + tool.durationMs;
+    if (tool.startedAt) return sum + Math.max(0, now - tool.startedAt);
+    return sum;
+  }, 0);
 
   let summaryTitle = "";
   if (running) {
@@ -356,8 +418,14 @@ export function AiAgentTrace({
           </output>
 
           {!running && tools.length > 1 && (
-            <span className="hidden truncate font-normal text-[10.5px] text-neutral-400 sm:inline dark:text-neutral-500">
+            <span className="hidden truncate font-normal text-[10.5px] text-neutral-500 sm:inline dark:text-neutral-400">
               · {tools.map((t) => t.label.split(":")[0]).join(", ")}
+            </span>
+          )}
+
+          {totalDurationMs > 0 && (
+            <span className="shrink-0 font-mono text-[10px] text-neutral-500 tabular-nums dark:text-neutral-400">
+              {formatElapsedMs(totalDurationMs)}
             </span>
           )}
 
@@ -375,19 +443,25 @@ export function AiAgentTrace({
             <motion.ol
               id={listId}
               aria-label="Etapas executadas pelo assistente"
-              initial={{ height: 0, opacity: 0 }}
-              animate={{ height: "auto", opacity: 1 }}
-              exit={{ height: 0, opacity: 0 }}
-              transition={{ duration: 0.22, ease: EASE_OUT }}
+              initial={{ opacity: 0, y: -4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.18, ease: EASE_OUT }}
               className="mt-1.5 space-y-1 overflow-hidden pl-1.5"
             >
               {tools.map((tool, index) => {
                 const isLast = index === tools.length - 1;
+                const stepMs =
+                  typeof tool.durationMs === "number"
+                    ? tool.durationMs
+                    : tool.startedAt
+                      ? Math.max(0, now - tool.startedAt)
+                      : null;
 
                 return (
                   <li
                     key={tool.id}
-                    className="relative flex items-start gap-2 text-[11px] leading-5"
+                    className="relative flex items-center gap-2 text-[11px] leading-5"
                   >
                     {!isLast && (
                       <span
@@ -395,9 +469,8 @@ export function AiAgentTrace({
                         className="absolute top-4 bottom-0 left-[7.5px] w-px bg-neutral-200 dark:bg-white/10"
                       />
                     )}
-                    <span className="mt-0.5">
-                      <StepStatusIcon status={tool.status} />
-                    </span>
+                    <StepStatusIcon status={tool.status} />
+                    <ToolCategoryIcon name={tool.name} />
                     <span
                       className={cn(
                         "min-w-0 flex-1 truncate transition-colors",
@@ -419,6 +492,11 @@ export function AiAgentTrace({
                         tool.label
                       )}
                     </span>
+                    {stepMs !== null && stepMs > 0 && (
+                      <span className="shrink-0 font-mono text-[10px] text-neutral-500 tabular-nums dark:text-neutral-400">
+                        {formatElapsedMs(stepMs)}
+                      </span>
+                    )}
                   </li>
                 );
               })}

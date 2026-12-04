@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { and, desc, eq, gte, inArray, isNull, lte } from "drizzle-orm";
 import { z } from "zod";
 import {
@@ -5,6 +6,10 @@ import {
   getDirectReportIds,
   getManagedProjectIds,
 } from "@/lib/access-control";
+import {
+  GENERATIVE_UI_TOOL_PARAMETERS,
+  validateGenerativeUiSpec,
+} from "@/lib/ai/generative-ui/catalog";
 import {
   eachDate,
   formatDayLabel,
@@ -17,6 +22,7 @@ import {
 import {
   filterProjectsByQuery,
   resolveProjectReference,
+  resolveReadableProjectReference,
 } from "@/lib/ai/project-match";
 import type {
   JsonSchemaObject,
@@ -45,6 +51,7 @@ import {
 } from "@/lib/db/schema";
 import { decrypt } from "@/lib/encryption";
 import { getHolidaysInRange } from "@/lib/holidays/service";
+import { isLiveProjectStatus } from "@/lib/projects/phases";
 import { formatDuration, getWeekPeriod } from "@/lib/utils";
 import type { AgentTool, ToolContext } from "./types";
 
@@ -228,9 +235,113 @@ export function matchProject<
   return resolveProjectReference(reference, projects).project;
 }
 
+interface ReadableProject {
+  id: string;
+  name: string;
+  code: string;
+  color: string;
+  status: string;
+  clientName: string | null;
+}
+
+type ReadProjectFilterResolution =
+  | { status: "unfiltered" }
+  | { status: "resolved"; project: ReadableProject }
+  | { status: "ambiguous"; requested: string; candidates: ReadableProject[] }
+  | { status: "not_found"; requested: string; available: ReadableProject[] };
+
+/**
+ * Projects the user can query in read tools (summary / entries): every
+ * accessible project plus any project where the user has own entries, across
+ * all statuses so historical hours remain queryable.
+ */
+async function listReadableProjects(
+  ctx: ToolContext,
+): Promise<ReadableProject[]> {
+  const [memberships, accessibleIds, ownEntryProjects] = await Promise.all([
+    db.query.projectMember.findMany({
+      where: eq(projectMember.userId, ctx.actor.userId),
+      columns: { projectId: true },
+    }),
+    getAccessibleProjectIds(ctx.actor),
+    ctx.actor.role === "admin"
+      ? Promise.resolve([])
+      : db
+          .selectDistinct({ projectId: timeEntry.projectId })
+          .from(timeEntry)
+          .where(
+            and(
+              eq(timeEntry.userId, ctx.user.userId),
+              isNull(timeEntry.deletedAt),
+            ),
+          ),
+  ]);
+
+  const allowedIds =
+    accessibleIds === null
+      ? null
+      : [
+          ...new Set([
+            ...accessibleIds,
+            ...memberships.map((m) => m.projectId),
+            ...ownEntryProjects.map((e) => e.projectId),
+          ]),
+        ];
+
+  if (allowedIds !== null && allowedIds.length === 0) {
+    return [];
+  }
+
+  return db.query.project.findMany({
+    where: allowedIds ? inArray(project.id, allowedIds) : undefined,
+    columns: {
+      id: true,
+      name: true,
+      code: true,
+      color: true,
+      status: true,
+      clientName: true,
+    },
+    orderBy: (table, { asc }) => [asc(table.name)],
+  });
+}
+
+async function resolveReadProjectFilter(
+  reference: string | undefined,
+  ctx: ToolContext,
+): Promise<ReadProjectFilterResolution> {
+  const requested = reference?.trim();
+  if (!requested) return { status: "unfiltered" };
+
+  const readableProjects = await listReadableProjects(ctx);
+  const match = resolveReadableProjectReference(requested, readableProjects);
+
+  if (match.project) {
+    return { status: "resolved", project: match.project };
+  }
+
+  if (match.tier === "ambiguous") {
+    return {
+      status: "ambiguous",
+      requested,
+      candidates: match.candidates,
+    };
+  }
+
+  const liveAvailable = readableProjects.filter((p) =>
+    isLiveProjectStatus(p.status),
+  );
+  return {
+    status: "not_found",
+    requested,
+    available: liveAvailable.length > 0 ? liveAvailable : readableProjects,
+  };
+}
+
 // ─── Tool: get_work_summary ──────────────────────────────────────────
 
 const workSummaryArgsSchema = periodArgsSchema.extend({
+  project: z.string().optional(),
   projectId: z.string().optional(),
 });
 
@@ -244,15 +355,26 @@ export const getWorkSummaryTool: AgentTool<
     type: "object",
     properties: {
       ...periodParameters.properties,
+      project: {
+        type: "string",
+        description:
+          "Filtra o resumo por um projeto específico — aceita nome, parte do nome, código ou ID (opcional).",
+      },
       projectId: {
         type: "string",
-        description: "Filtra o resumo por um projeto específico (opcional).",
+        description:
+          "Alias de 'project': ID, código ou nome do projeto para filtrar o resumo (opcional).",
       },
     },
   },
   schema: workSummaryArgsSchema,
-  label: (args) =>
-    `Consultando suas horas (${resolvePeriodLabelSafe(args.period)})`,
+  label: (args) => {
+    const periodLabel = resolvePeriodLabelSafe(args.period);
+    const ref = args.project?.trim() || args.projectId?.trim();
+    return ref
+      ? `Consultando suas horas em "${ref}" (${periodLabel})`
+      : `Consultando suas horas (${periodLabel})`;
+  },
   async execute(args, ctx) {
     const range = resolvePeriod(
       args.period,
@@ -260,8 +382,50 @@ export const getWorkSummaryTool: AgentTool<
       args.from,
       args.to,
     );
+
+    const projectFilter = await resolveReadProjectFilter(
+      args.project ?? args.projectId,
+      ctx,
+    );
+
+    if (projectFilter.status === "ambiguous") {
+      return {
+        label: `Mais de um projeto corresponde a "${projectFilter.requested}"`,
+        data: {
+          status: "ambiguous",
+          requested: projectFilter.requested,
+          candidates: projectFilter.candidates.slice(0, 8).map((p) => ({
+            id: p.id,
+            name: p.name,
+            code: p.code,
+            status: p.status,
+          })),
+          note: "Mais de um projeto corresponde à referência informada. Não afirme que há 0h; use ask_user_choice para perguntar qual projeto o usuário deseja consultar.",
+        },
+      };
+    }
+
+    if (projectFilter.status === "not_found") {
+      return {
+        label: `Projeto "${projectFilter.requested}" não encontrado`,
+        data: {
+          status: "project_not_found",
+          requested: projectFilter.requested,
+          availableProjects: projectFilter.available.slice(0, 12).map((p) => ({
+            id: p.id,
+            name: p.name,
+            code: p.code,
+          })),
+          note: "Nenhum projeto acessível corresponde ao filtro informado. Não afirme que há 0h; informe que o projeto não foi localizado e ofereça opções parecidas se houver.",
+        },
+      };
+    }
+
+    const resolvedProject =
+      projectFilter.status === "resolved" ? projectFilter.project : null;
+
     const [entries, holidays] = await Promise.all([
-      fetchEntries(ctx.user.userId, range.from, range.to, args.projectId),
+      fetchEntries(ctx.user.userId, range.from, range.to, resolvedProject?.id),
       getHolidaysInRange(range.from, range.to),
     ]);
     const holidayByDate = new Map(
@@ -283,12 +447,16 @@ export const getWorkSummaryTool: AgentTool<
       .reduce((sum, e) => sum + e.duration, 0);
     const projects = buildProjectSlices(entries, totalMinutes);
     const days = buildDaySlices(entries, range.from, range.to);
-    const targetMinutes =
-      effectiveBusinessDays * dailyTargetMinutes(ctx.user.weeklyCapacityHours);
+    const targetMinutes = resolvedProject
+      ? null
+      : effectiveBusinessDays *
+        dailyTargetMinutes(ctx.user.weeklyCapacityHours);
 
     ctx.emitCard({
       kind: "work_summary",
-      title: "Resumo de horas",
+      title: resolvedProject
+        ? `Resumo de horas — ${resolvedProject.name}`
+        : "Resumo de horas",
       periodLabel: range.label,
       from: range.from,
       to: range.to,
@@ -301,17 +469,29 @@ export const getWorkSummaryTool: AgentTool<
     });
 
     return {
-      label: `Horas de ${range.label}: ${formatDuration(totalMinutes)}`,
+      label: resolvedProject
+        ? `Horas em ${resolvedProject.name} (${range.label}): ${formatDuration(totalMinutes)}`
+        : `Horas de ${range.label}: ${formatDuration(totalMinutes)}`,
       data: {
         period: range.label,
         from: range.from,
         to: range.to,
+        ...(resolvedProject
+          ? {
+              project: {
+                id: resolvedProject.id,
+                name: resolvedProject.name,
+                code: resolvedProject.code,
+              },
+            }
+          : {}),
         totalFormatted: formatDuration(totalMinutes),
         totalMinutes,
         billableMinutes,
         nonBillableMinutes: totalMinutes - billableMinutes,
         targetMinutes,
-        balanceMinutes: totalMinutes - targetMinutes,
+        balanceMinutes:
+          targetMinutes !== null ? totalMinutes - targetMinutes : null,
         entryCount: entries.length,
         businessDays: effectiveBusinessDays,
         holidays: holidays.map((holiday) => ({
@@ -364,6 +544,7 @@ function resolvePeriodLabelSafe(period: PeriodKey | undefined): string {
 // ─── Tool: list_time_entries ─────────────────────────────────────────
 
 const listEntriesArgsSchema = periodArgsSchema.extend({
+  project: z.string().optional(),
   projectId: z.string().optional(),
   limit: z.number().int().min(1).max(50).optional(),
 });
@@ -378,7 +559,16 @@ export const listTimeEntriesTool: AgentTool<
     type: "object",
     properties: {
       ...periodParameters.properties,
-      projectId: { type: "string", description: "Filtra por projeto." },
+      project: {
+        type: "string",
+        description:
+          "Filtra por projeto — aceita nome, parte do nome, código ou ID (opcional).",
+      },
+      projectId: {
+        type: "string",
+        description:
+          "Alias de 'project': ID, código ou nome do projeto para filtrar (opcional).",
+      },
       limit: {
         type: "integer",
         description: "Máximo de lançamentos retornados (padrão 15).",
@@ -386,7 +576,12 @@ export const listTimeEntriesTool: AgentTool<
     },
   },
   schema: listEntriesArgsSchema,
-  label: () => "Buscando seus lançamentos",
+  label: (args) => {
+    const ref = args.project?.trim() || args.projectId?.trim();
+    return ref
+      ? `Buscando seus lançamentos em "${ref}"`
+      : "Buscando seus lançamentos";
+  },
   async execute(args, ctx) {
     const range = resolvePeriod(
       args.period,
@@ -394,14 +589,62 @@ export const listTimeEntriesTool: AgentTool<
       args.from,
       args.to,
     );
+
+    const projectFilter = await resolveReadProjectFilter(
+      args.project ?? args.projectId,
+      ctx,
+    );
+
+    if (projectFilter.status === "ambiguous") {
+      return {
+        label: `Mais de um projeto corresponde a "${projectFilter.requested}"`,
+        data: {
+          status: "ambiguous",
+          requested: projectFilter.requested,
+          candidates: projectFilter.candidates.slice(0, 8).map((p) => ({
+            id: p.id,
+            name: p.name,
+            code: p.code,
+            status: p.status,
+          })),
+          note: "Mais de um projeto corresponde à referência informada. Use ask_user_choice para perguntar qual projeto o usuário deseja listar.",
+        },
+      };
+    }
+
+    if (projectFilter.status === "not_found") {
+      return {
+        label: `Projeto "${projectFilter.requested}" não encontrado`,
+        data: {
+          status: "project_not_found",
+          requested: projectFilter.requested,
+          availableProjects: projectFilter.available.slice(0, 12).map((p) => ({
+            id: p.id,
+            name: p.name,
+            code: p.code,
+          })),
+          note: "Nenhum projeto acessível corresponde ao filtro informado. Informe que o projeto não foi localizado e liste opções parecidas se houver.",
+        },
+      };
+    }
+
+    const resolvedProject =
+      projectFilter.status === "resolved" ? projectFilter.project : null;
     const limit = args.limit ?? 15;
     const entries = (
-      await fetchEntries(ctx.user.userId, range.from, range.to, args.projectId)
+      await fetchEntries(
+        ctx.user.userId,
+        range.from,
+        range.to,
+        resolvedProject?.id,
+      )
     ).slice(0, limit);
 
     ctx.emitCard({
       kind: "entries_list",
-      title: `Lançamentos — ${range.label}`,
+      title: resolvedProject
+        ? `Lançamentos — ${resolvedProject.name} (${range.label})`
+        : `Lançamentos — ${range.label}`,
       entries: entries.map((entry) => ({
         id: entry.id,
         date: entry.date,
@@ -418,9 +661,20 @@ export const listTimeEntriesTool: AgentTool<
     });
 
     return {
-      label: `${entries.length} lançamento(s) em ${range.label}`,
+      label: resolvedProject
+        ? `${entries.length} lançamento(s) em ${resolvedProject.name} (${range.label})`
+        : `${entries.length} lançamento(s) em ${range.label}`,
       data: {
         period: range.label,
+        ...(resolvedProject
+          ? {
+              project: {
+                id: resolvedProject.id,
+                name: resolvedProject.name,
+                code: resolvedProject.code,
+              },
+            }
+          : {}),
         count: entries.length,
         entries: entries.map((entry) => ({
           date: entry.date,
@@ -893,6 +1147,7 @@ export const getTeamOverviewTool: AgentTool<PeriodArgs> = {
 
 const searchWorkItemsArgsSchema = z.object({
   query: z.string().min(1),
+  project: z.string().optional(),
   projectId: z.string().optional(),
 });
 
@@ -909,10 +1164,15 @@ export const searchWorkItemsTool: AgentTool<
         type: "string",
         description: "ID numérico ou parte do título do work item.",
       },
+      project: {
+        type: "string",
+        description:
+          "Projeto do Time Tracker (nome, código ou ID) usado para localizar o work item.",
+      },
       projectId: {
         type: "string",
         description:
-          "Projeto do Time Tracker usado para localizar o work item.",
+          "Alias de 'project': projeto do Time Tracker usado para localizar o work item.",
       },
     },
     required: ["query"],
@@ -932,7 +1192,8 @@ export const searchWorkItemsTool: AgentTool<
     }
 
     const projects = await listLoggableProjects(ctx);
-    const target = matchProject(args.projectId, projects) ?? projects[0];
+    const target =
+      matchProject(args.project ?? args.projectId, projects) ?? projects[0];
 
     if (!target) {
       return {
@@ -998,6 +1259,159 @@ export const searchWorkItemsTool: AgentTool<
   },
 };
 
+// ─── Tool: present_visual_view (json-render Generative UI) ───────────
+
+const presentVisualArgsSchema = z.object({
+  title: z.string().min(1).max(120),
+  subtitle: z.string().max(180).optional(),
+  caption: z.string().max(240).optional(),
+  root: z.string().min(1).max(64),
+  elements: z.record(z.string(), z.unknown()),
+});
+
+export const presentVisualViewTool: AgentTool<
+  z.infer<typeof presentVisualArgsSchema>
+> = {
+  name: "present_visual_view",
+  description:
+    "Compõe uma visualização interativa sob medida (mini-dashboard, comparativo lado a lado, gráfico de barras/área, tabela ordenável com exportação CSV, lista de progresso ou análise de arquivo anexado) usando o catálogo declarativo validado do sistema. Use sempre com dados REAIS já consultados por ferramentas ou fornecidos em anexos — nunca invente números.",
+  parameters: GENERATIVE_UI_TOOL_PARAMETERS,
+  schema: presentVisualArgsSchema,
+  label: (args) => `Montando visualização: ${args.title.slice(0, 40)}`,
+  async execute(args, ctx) {
+    const validated = validateGenerativeUiSpec(args);
+    if (!validated.ok) {
+      return {
+        label: "Ajustando especificação visual",
+        data: {
+          status: "invalid_spec",
+          errors: validated.errors,
+          note: "Corrija os campos apontados acima ou responda em Markdown estruturado se a visualização não for necessária.",
+        },
+      };
+    }
+
+    ctx.emitCard({
+      kind: "generative_ui",
+      spec: validated.spec,
+    });
+
+    return {
+      label: `Painel visual pronto — ${validated.spec.title}`,
+      data: {
+        status: "rendered",
+        title: validated.spec.title,
+        elementCount: Object.keys(validated.spec.elements).length,
+        note: "A visualização interativa já está na tela. Escreva apenas 1–2 frases com o principal insight sem repetir todos os números da tabela ou gráfico.",
+      },
+    };
+  },
+};
+
+// ─── Tool: ask_user_choice (assistant-ui OptionList / Question) ──────
+
+const askChoiceArgsSchema = z.object({
+  prompt: z.string().min(1).max(200),
+  description: z.string().max(240).optional(),
+  selectionMode: z
+    .union([z.literal("single"), z.literal("multiple")])
+    .optional()
+    .default("single"),
+  allowCustom: z.boolean().optional().default(false),
+  options: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(64),
+        label: z.string().min(1).max(100),
+        description: z.string().max(160).optional(),
+        meta: z.string().max(40).optional(),
+      }),
+    )
+    .min(2)
+    .max(8),
+});
+
+export const askUserChoiceTool: AgentTool<z.infer<typeof askChoiceArgsSchema>> =
+  {
+    name: "ask_user_choice",
+    description:
+      "Exibe um cartão interativo de escolha em 1 clique quando há ambiguidade (ex.: qual projeto escolher, qual lançamento editar, qual período ou formato de relatório). O clique do usuário envia a resposta automaticamente e o cartão se recolhe em um recibo.",
+    parameters: {
+      type: "object",
+      properties: {
+        prompt: {
+          type: "string",
+          description: "Pergunta curta e direta exibida no topo do cartão.",
+        },
+        description: {
+          type: "string",
+          description: "Contexto breve opcional abaixo da pergunta.",
+        },
+        selectionMode: {
+          type: "string",
+          enum: ["single", "multiple"],
+          description:
+            "'single' (padrão) para escolha única, 'multiple' para múltipla.",
+        },
+        allowCustom: {
+          type: "boolean",
+          description:
+            "Exibe campo opcional para o usuário digitar outra resposta.",
+        },
+        options: {
+          type: "array",
+          description: "Entre 2 e 8 opções clicáveis.",
+          items: {
+            type: "object",
+            properties: {
+              id: {
+                type: "string",
+                description: "Identificador estável da opção.",
+              },
+              label: {
+                type: "string",
+                description: "Texto principal da opção.",
+              },
+              description: {
+                type: "string",
+                description:
+                  "Detalhe curto opcional (ex.: código do projeto ou data).",
+              },
+              meta: {
+                type: "string",
+                description: "Badge curta à direita (ex.: '2h 30m' ou código).",
+              },
+            },
+            required: ["id", "label"],
+          },
+        },
+      },
+      required: ["prompt", "options"],
+    },
+    schema: askChoiceArgsSchema,
+    label: () => "Preparando opções para escolha",
+    async execute(args, ctx) {
+      ctx.emitCard({
+        kind: "option_list",
+        id: randomUUID(),
+        prompt: args.prompt,
+        description: args.description,
+        selectionMode: args.selectionMode ?? "single",
+        allowCustom: args.allowCustom ?? false,
+        options: args.options,
+      });
+
+      return {
+        label: `${args.options.length} opções exibidas`,
+        data: {
+          status: "awaiting_user_choice",
+          optionCount: args.options.length,
+          note: "As opções interativas já foram exibidas em cartão. Escreva no máximo 1 frase curta e não repita a lista em texto.",
+        },
+      };
+    },
+  };
+
 export const READ_TOOLS = [
   getWorkSummaryTool,
   listTimeEntriesTool,
@@ -1007,4 +1421,6 @@ export const READ_TOOLS = [
   getPendingApprovalsTool,
   getTeamOverviewTool,
   searchWorkItemsTool,
+  presentVisualViewTool,
+  askUserChoiceTool,
 ];
