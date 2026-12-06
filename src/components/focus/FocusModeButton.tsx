@@ -1,6 +1,6 @@
 "use client";
 
-import { Sparkles } from "lucide-react";
+import { AnimateIcon, Sparkles } from "@/components/animate-ui/icons";
 import { Button } from "@/components/ui/button";
 import {
   Tooltip,
@@ -45,20 +45,31 @@ export function FocusModeButton({
     <TooltipProvider delayDuration={300}>
       <Tooltip>
         <TooltipTrigger asChild>
-          <Button
-            variant="ghost"
-            size={compact ? "sm" : "default"}
-            onClick={handleClick}
-            aria-label={`${label} (Ctrl+Shift+L)`}
-            className={cn(
-              "text-brand-400 hover:bg-brand-500/10 hover:text-brand-300",
-              compact && "h-7 flex-1 text-xs",
-              className,
-            )}
+          <AnimateIcon
+            animateOnHover
+            animateOnTap
+            completeOnStop
+            speed={1.25}
+            asChild
           >
-            <Sparkles className={compact ? "mr-1 size-3" : "size-4"} />
-            {label}
-          </Button>
+            <Button
+              variant="ghost"
+              size={compact ? "sm" : "default"}
+              onClick={handleClick}
+              aria-label={`${label} (Ctrl+Shift+L)`}
+              className={cn(
+                "text-brand-400 hover:bg-brand-500/10 hover:text-brand-300",
+                compact && "h-7 flex-1 text-xs",
+                className,
+              )}
+            >
+              <Sparkles
+                size={compact ? 12 : 16}
+                className={compact ? "mr-1 size-3" : "size-4"}
+              />
+              {label}
+            </Button>
+          </AnimateIcon>
         </TooltipTrigger>
         <TooltipContent side="right">
           <p className="font-medium">{description}</p>

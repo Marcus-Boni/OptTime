@@ -1,17 +1,9 @@
 "use client";
 
 import {
-  CalendarDays,
-  Hourglass,
-  Keyboard,
+  Keyboard as KeyboardStatic,
   LogOut,
-  Menu,
-  Mic,
-  Moon,
-  Plus,
-  Search,
   Settings,
-  Sun,
   User,
 } from "lucide-react";
 import Link from "next/link";
@@ -19,6 +11,18 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { WeeklyDigestDialog } from "@/components/ai/digest/WeeklyDigestDialog";
+import {
+  AnimateIcon,
+  CalendarDays,
+  Hourglass,
+  Keyboard,
+  Menu,
+  Mic,
+  Moon,
+  Plus,
+  Search,
+  Sun,
+} from "@/components/animate-ui/icons";
 import { Breadcrumb } from "@/components/layout/breadcrumb";
 import { ChangelogHeaderButton } from "@/components/layout/ChangelogHeaderButton";
 import { CommandPalette } from "@/components/layout/command-palette";
@@ -153,15 +157,17 @@ export function Header() {
     >
       {/* Left: Mobile menu + Breadcrumb */}
       <div className="flex items-center gap-3">
-        <Button
-          variant="ghost"
-          size="icon"
-          className="lg:hidden"
-          onClick={() => setMobileSidebarOpen(true)}
-          aria-label="Abrir menu"
-        >
-          <Menu className="h-5 w-5" />
-        </Button>
+        <AnimateIcon animateOnHover completeOnStop speed={1.25} asChild>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="lg:hidden"
+            onClick={() => setMobileSidebarOpen(true)}
+            aria-label="Abrir menu"
+          >
+            <Menu size={20} className="size-5" />
+          </Button>
+        </AnimateIcon>
 
         {mounted ? (
           <Breadcrumb />
@@ -178,65 +184,102 @@ export function Header() {
           shortcut={`${modifier}+K`}
           side="bottom"
         >
-          <Button
-            variant="outline"
-            size="sm"
-            className="hidden h-9 items-center gap-2.5 rounded-full border-border/60 bg-muted/35 px-3 text-xs font-normal text-muted-foreground hover:border-brand-500/30 hover:bg-muted/65 hover:text-foreground md:inline-flex"
-            aria-label={`Buscar (${modifier}+K)`}
-            onClick={openCommandPalette}
-            data-tour="header-search"
-          >
-            <Search className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-            <span className="hidden xl:inline">Buscar ou executar…</span>
-            <kbd className="rounded border border-border/80 bg-background/80 px-1.5 py-0.5 font-mono text-[10px] font-medium text-muted-foreground shadow-2xs">
-              {modifier}K
-            </kbd>
-          </Button>
+          <AnimateIcon animateOnHover completeOnStop speed={1.25} asChild>
+            <Button
+              variant="outline"
+              size="sm"
+              className="hidden h-9 items-center gap-2.5 rounded-full border-border/60 bg-muted/35 px-3 text-xs font-normal text-muted-foreground hover:border-brand-500/30 hover:bg-muted/65 hover:text-foreground md:inline-flex"
+              aria-label={`Buscar (${modifier}+K)`}
+              onClick={openCommandPalette}
+              data-tour="header-search"
+            >
+              <Search
+                size={14}
+                className="size-3.5 shrink-0 text-muted-foreground"
+              />
+              <span className="hidden xl:inline">Buscar ou executar…</span>
+              <kbd className="rounded border border-border/80 bg-background/80 px-1.5 py-0.5 font-mono text-[10px] font-medium text-muted-foreground shadow-2xs">
+                {modifier}K
+              </kbd>
+            </Button>
+          </AnimateIcon>
         </ActionTooltip>
 
         {/* Quick entry button */}
-        <Button
-          size="sm"
-          className="hidden gap-1.5 rounded-full bg-brand-500 px-3.5 text-white hover:bg-brand-600 md:flex"
-          aria-label="Novo registro de tempo"
-          onClick={openRichQuickEntry}
-          data-tour="header-quick-entry"
+        <AnimateIcon
+          animateOnHover
+          animateOnTap
+          completeOnStop
+          speed={1.25}
+          asChild
         >
-          <Plus className="h-4 w-4" />
-          Novo Registro
-        </Button>
+          <Button
+            size="sm"
+            className="hidden gap-1.5 rounded-full bg-brand-500 px-3.5 text-white hover:bg-brand-600 md:flex"
+            aria-label="Novo registro de tempo"
+            onClick={openRichQuickEntry}
+            data-tour="header-quick-entry"
+          >
+            <Plus size={16} className="size-4" />
+            Novo Registro
+          </Button>
+        </AnimateIcon>
 
-        <Button
-          size="sm"
-          variant="outline"
-          className="hidden gap-1.5 rounded-full px-3.5 md:flex"
-          aria-label="Novo registro com timer"
-          onClick={openTimerQuickStart}
-          data-tour="header-quick-timer"
+        <AnimateIcon
+          animateOnHover
+          animateOnTap
+          completeOnStop
+          speed={1.25}
+          asChild
         >
-          <Hourglass className="h-4 w-4" />
-          Com Timer
-        </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            className="hidden gap-1.5 rounded-full px-3.5 md:flex"
+            aria-label="Novo registro com timer"
+            onClick={openTimerQuickStart}
+            data-tour="header-quick-timer"
+          >
+            <Hourglass size={16} className="size-4" />
+            Com Timer
+          </Button>
+        </AnimateIcon>
 
         {/* Mobile: icon-only */}
-        <Button
-          size="icon"
-          className="bg-brand-500 text-white hover:bg-brand-600 md:hidden"
-          aria-label="Novo registro de tempo"
-          onClick={openRichQuickEntry}
+        <AnimateIcon
+          animateOnHover
+          animateOnTap
+          completeOnStop
+          speed={1.25}
+          asChild
         >
-          <Plus className="h-4 w-4" />
-        </Button>
+          <Button
+            size="icon"
+            className="bg-brand-500 text-white hover:bg-brand-600 md:hidden"
+            aria-label="Novo registro de tempo"
+            onClick={openRichQuickEntry}
+          >
+            <Plus size={16} className="size-4" />
+          </Button>
+        </AnimateIcon>
 
-        <Button
-          size="icon"
-          variant="outline"
-          className="md:hidden"
-          aria-label="Novo registro com timer"
-          onClick={openTimerQuickStart}
+        <AnimateIcon
+          animateOnHover
+          animateOnTap
+          completeOnStop
+          speed={1.25}
+          asChild
         >
-          <Hourglass className="h-4 w-4" />
-        </Button>
+          <Button
+            size="icon"
+            variant="outline"
+            className="md:hidden"
+            aria-label="Novo registro com timer"
+            onClick={openTimerQuickStart}
+          >
+            <Hourglass size={16} className="size-4" />
+          </Button>
+        </AnimateIcon>
 
         {/* Unified Utility Capsule */}
         <div className="flex items-center gap-0.5 rounded-full border border-border/50 bg-muted/25 p-0.5">
@@ -247,47 +290,53 @@ export function Header() {
               shortcut={`⇧+${modifier}+V`}
               side="bottom"
             >
-              <Button
-                variant="ghost"
-                size="icon"
-                className="hidden size-8 rounded-full text-orange-500 hover:bg-orange-500/10 hover:text-orange-600 md:flex dark:text-orange-400 dark:hover:bg-orange-500/20 dark:hover:text-orange-300"
-                aria-label={`Comando de voz hands-free (Shift+${modifier}+V)`}
-                onClick={() => {
-                  window.dispatchEvent(new CustomEvent("timebot:voice"));
-                }}
-                data-tour="header-voice"
-              >
-                <Mic className="h-4 w-4" />
-              </Button>
+              <AnimateIcon animateOnHover completeOnStop speed={1.25} asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="hidden size-8 rounded-full text-orange-500 hover:bg-orange-500/10 hover:text-orange-600 md:flex dark:text-orange-400 dark:hover:bg-orange-500/20 dark:hover:text-orange-300"
+                  aria-label={`Comando de voz hands-free (Shift+${modifier}+V)`}
+                  onClick={() => {
+                    window.dispatchEvent(new CustomEvent("timebot:voice"));
+                  }}
+                  data-tour="header-voice"
+                >
+                  <Mic size={16} className="size-4" />
+                </Button>
+              </AnimateIcon>
             </ActionTooltip>
           )}
 
           {/* Weekly AI Digest */}
           <ActionTooltip label="Resumo semanal por IA" side="bottom">
-            <Button
-              variant="ghost"
-              size="icon"
-              className="hidden size-8 rounded-full md:flex"
-              aria-label="Ver resumo semanal por IA"
-              onClick={openWeeklyDigestModal}
-              data-tour="header-digest"
-            >
-              <CalendarDays className="h-4 w-4" />
-            </Button>
+            <AnimateIcon animateOnHover completeOnStop speed={1.25} asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="hidden size-8 rounded-full md:flex"
+                aria-label="Ver resumo semanal por IA"
+                onClick={openWeeklyDigestModal}
+                data-tour="header-digest"
+              >
+                <CalendarDays size={16} className="size-4" />
+              </Button>
+            </AnimateIcon>
           </ActionTooltip>
 
           {/* Keyboard Shortcuts */}
           <ActionTooltip label="Atalhos de teclado" shortcut="?" side="bottom">
-            <Button
-              variant="ghost"
-              size="icon"
-              className="hidden size-8 rounded-full md:flex"
-              aria-label="Ver atalhos de teclado (?)"
-              onClick={openShortcutsModal}
-              data-tour="header-shortcuts"
-            >
-              <Keyboard className="h-4 w-4" />
-            </Button>
+            <AnimateIcon animateOnHover completeOnStop speed={1.25} asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="hidden size-8 rounded-full md:flex"
+                aria-label="Ver atalhos de teclado (?)"
+                onClick={openShortcutsModal}
+                data-tour="header-shortcuts"
+              >
+                <Keyboard size={16} className="size-4" />
+              </Button>
+            </AnimateIcon>
           </ActionTooltip>
 
           {/* Changelog / Novidades */}
@@ -307,29 +356,31 @@ export function Header() {
             }
             side="bottom"
           >
-            <Button
-              variant="ghost"
-              size="icon"
-              className="size-8 rounded-full"
-              onClick={toggleTheme}
-              aria-label={
-                mounted
-                  ? theme === "dark"
-                    ? "Ativar modo claro"
-                    : "Ativar modo escuro"
-                  : "Alterar tema"
-              }
-            >
-              {mounted ? (
-                theme === "dark" ? (
-                  <Sun className="h-4 w-4" />
+            <AnimateIcon animateOnHover completeOnStop speed={1.25} asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-8 rounded-full"
+                onClick={toggleTheme}
+                aria-label={
+                  mounted
+                    ? theme === "dark"
+                      ? "Ativar modo claro"
+                      : "Ativar modo escuro"
+                    : "Alterar tema"
+                }
+              >
+                {mounted ? (
+                  theme === "dark" ? (
+                    <Sun size={16} className="size-4" />
+                  ) : (
+                    <Moon size={16} className="size-4" />
+                  )
                 ) : (
-                  <Moon className="h-4 w-4" />
-                )
-              ) : (
-                <Sun className="h-4 w-4 opacity-50" />
-              )}
-            </Button>
+                  <Sun size={16} className="size-4 opacity-50" />
+                )}
+              </Button>
+            </AnimateIcon>
           </ActionTooltip>
         </div>
 
@@ -385,7 +436,7 @@ export function Header() {
                 className="flex cursor-pointer items-center gap-2"
                 onClick={openShortcutsModal}
               >
-                <Keyboard className="h-4 w-4" />
+                <KeyboardStatic className="h-4 w-4" />
                 Atalhos de Teclado
               </DropdownMenuItem>
               <DropdownMenuSeparator />

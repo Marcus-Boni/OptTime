@@ -1,11 +1,26 @@
 import assert from "node:assert/strict";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
+  AnimateIcon,
+  Bot,
+  Clock,
+  Keyboard,
+  PieChart,
+  Radar,
+  Rss,
+  Sparkles,
+  Square,
+  SquareCheck,
+  Tag,
+} from "@/components/animate-ui/icons";
+import {
   BklitChartTooltip,
   type BklitTooltipPayloadItem,
 } from "@/components/ui/bklit-chart-tooltip";
+import { Button } from "@/components/ui/button";
 import { KokonutStepLoader } from "@/components/ui/kokonut-loader";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ActionTooltip } from "@/components/ui/tooltip";
 
 function renderTooltip(item: BklitTooltipPayloadItem): string {
   return renderToStaticMarkup(
@@ -95,6 +110,59 @@ assert.equal(
 );
 assert.ok(segmentedTabs.includes('data-variant="pill"'));
 
+const animatedTooltipButton = renderToStaticMarkup(
+  <ActionTooltip label="Registrar tempo" side="bottom">
+    <AnimateIcon animateOnHover completeOnStop speed={1.25} asChild>
+      <Button data-tour="header-quick-timer" aria-label="Registrar tempo">
+        <Clock size={16} className="size-4" />
+      </Button>
+    </AnimateIcon>
+  </ActionTooltip>,
+);
+assert.ok(
+  animatedTooltipButton.includes('data-tour="header-quick-timer"'),
+  "AnimateIcon asChild inside ActionTooltip must preserve data-tour anchors",
+);
+assert.ok(
+  animatedTooltipButton.includes('aria-hidden="true"'),
+  "Animated icons must remain aria-hidden by default for accessible buttons",
+);
+
+const animatedLinkButton = renderToStaticMarkup(
+  <ActionTooltip label="Novidades" side="bottom">
+    <AnimateIcon animateOnHover completeOnStop speed={1.25} asChild>
+      <Button asChild data-tour="header-changelog">
+        <a href="/dashboard/releases">
+          <Sparkles size={18} />
+          <Rss size={18} />
+        </a>
+      </Button>
+    </AnimateIcon>
+  </ActionTooltip>,
+);
+assert.ok(
+  animatedLinkButton.includes('data-tour="header-changelog"') &&
+    animatedLinkButton.includes('href="/dashboard/releases"'),
+  "AnimateIcon asChild wrapping Button asChild must preserve link semantics and tour anchors",
+);
+
+const customAnimatedIcons = renderToStaticMarkup(
+  <div>
+    <Bot size={24} />
+    <Keyboard size={16} />
+    <PieChart size={20} />
+    <Radar size={20} />
+    <SquareCheck size={20} />
+    <Square size={12} />
+    <Tag size={16} />
+  </div>,
+);
+assert.equal(
+  (customAnimatedIcons.match(/<svg\b/g) ?? []).length,
+  7,
+  "All custom and shell Animate UI icons must render crisp SVG elements",
+);
+
 console.info(
-  "Visual components: solid series colors, values, indeterminate status and sliding tabs verified.",
+  "Visual components: solid series colors, values, indeterminate status, sliding tabs and animated icons verified.",
 );

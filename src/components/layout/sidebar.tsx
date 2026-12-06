@@ -1,12 +1,17 @@
 "use client";
 
+import { AnimatePresence, motion } from "motion/react";
+import Image from "next/image";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { type ComponentType, useMemo, useState } from "react";
 import {
-  CheckSquare,
+  AnimateIcon,
   ChevronLeft,
   ChevronRight,
   Clock,
   Folder,
-  Home,
+  House,
   Lightbulb,
   Pause,
   PieChart,
@@ -14,14 +19,10 @@ import {
   Radar,
   Settings,
   Square,
+  SquareCheck,
   Trophy,
   Users,
-} from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
-import Image from "next/image";
-import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useMemo, useState } from "react";
+} from "@/components/animate-ui/icons";
 import { FocusModeButton } from "@/components/focus";
 import { StreakPill } from "@/components/gamification/StreakPill";
 import { VersionBadge } from "@/components/layout/version-badge";
@@ -46,10 +47,15 @@ import { cn } from "@/lib/utils";
 import { useUIStore } from "@/stores/ui.store";
 import type { User as UserType } from "@/types/user";
 
+type SidebarNavIcon = ComponentType<{
+  size?: number;
+  className?: string;
+}>;
+
 interface NavigationItem {
   name: string;
   href: string;
-  icon: typeof Home;
+  icon: SidebarNavIcon;
   badge?: number;
 }
 
@@ -65,7 +71,7 @@ function getNavTourId(href: string): string {
 const JOURNEY_HREF = "/dashboard/journey";
 
 const baseNavigation: NavigationItem[] = [
-  { name: "Dashboard", href: "/dashboard", icon: Home },
+  { name: "Dashboard", href: "/dashboard", icon: House },
   { name: "Registrar Tempo", href: "/dashboard/time", icon: Clock },
   { name: "Meu Tempo", href: "/dashboard/my-time", icon: PieChart },
   { name: "Minha Jornada", href: JOURNEY_HREF, icon: Trophy },
@@ -82,12 +88,12 @@ const baseNavigation: NavigationItem[] = [
   },
 ];
 
-const managementNav = [
+const managementNav: NavigationItem[] = [
   { name: "Central de Gestão", href: "/dashboard/hq", icon: Radar },
   {
     name: "Aprovações",
     href: "/dashboard/timesheets/approvals",
-    icon: CheckSquare,
+    icon: SquareCheck,
   },
   {
     name: "Horas da Equipe",
@@ -191,36 +197,40 @@ function TimerWidget({ collapsed }: { collapsed: boolean }) {
         {timer?.project?.name}
       </p>
       <div className="mt-2 flex gap-1">
-        <Button
-          variant="ghost"
-          size="sm"
-          className="h-7 flex-1 text-xs"
-          onClick={isPaused ? resumeTimer : pauseTimer}
-          aria-label={isPaused ? "Retomar timer" : "Pausar timer"}
-        >
-          {isPaused ? (
-            <Play className="mr-1 h-3 w-3" />
-          ) : (
-            <Pause className="mr-1 h-3 w-3" />
-          )}
-          {isPaused ? "Retomar" : "Pausar"}
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="h-7 flex-1 text-xs text-destructive hover:text-destructive"
-          onClick={handleStop}
-          disabled={isStopping}
-          aria-busy={isStopping}
-          aria-label="Parar timer"
-        >
-          {isStopping ? (
-            <KokonutOrbitalLoader size="sm" className="mr-1 text-destructive" />
-          ) : (
-            <Square className="mr-1 h-3 w-3" />
-          )}
-          Parar
-        </Button>
+        <AnimateIcon animateOnHover animateOnTap completeOnStop speed={1.25} asChild>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-7 flex-1 text-xs"
+            onClick={isPaused ? resumeTimer : pauseTimer}
+            aria-label={isPaused ? "Retomar timer" : "Pausar timer"}
+          >
+            {isPaused ? (
+              <Play size={12} className="mr-1 size-3" />
+            ) : (
+              <Pause size={12} className="mr-1 size-3" />
+            )}
+            {isPaused ? "Retomar" : "Pausar"}
+          </Button>
+        </AnimateIcon>
+        <AnimateIcon animateOnHover animateOnTap completeOnStop speed={1.25} asChild>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-7 flex-1 text-xs text-destructive hover:text-destructive"
+            onClick={handleStop}
+            disabled={isStopping}
+            aria-busy={isStopping}
+            aria-label="Parar timer"
+          >
+            {isStopping ? (
+              <KokonutOrbitalLoader size="sm" className="mr-1 text-destructive" />
+            ) : (
+              <Square size={12} className="mr-1 size-3" />
+            )}
+            Parar
+          </Button>
+        </AnimateIcon>
       </div>
 
       <div className="mt-1 border-t border-brand-500/15 pt-1">
@@ -405,26 +415,28 @@ export function Sidebar() {
             ) : null}
           </Link>
 
-          <Button
-            variant="outline"
-            size="icon"
-            onClick={toggleSidebar}
-            className={cn(
-              "absolute z-50 hidden h-6 w-6 rounded-full border border-border bg-sidebar p-0 shadow-sm transition-all hover:bg-accent lg:flex",
-              sidebarCollapsed
-                ? "-right-3 top-1/2 -translate-y-1/2"
-                : "relative right-0 translate-x-0",
-            )}
-            aria-label={
-              sidebarCollapsed ? "Expandir sidebar" : "Colapsar sidebar"
-            }
-          >
-            {sidebarCollapsed ? (
-              <ChevronRight className="h-3.5 w-3.5" />
-            ) : (
-              <ChevronLeft className="h-3.5 w-3.5" />
-            )}
-          </Button>
+          <AnimateIcon animateOnHover completeOnStop speed={1.25} asChild>
+            <Button
+              variant="outline"
+              size="icon"
+              onClick={toggleSidebar}
+              className={cn(
+                "absolute z-50 hidden h-6 w-6 rounded-full border border-border bg-sidebar p-0 shadow-sm transition-all hover:bg-accent lg:flex",
+                sidebarCollapsed
+                  ? "-right-3 top-1/2 -translate-y-1/2"
+                  : "relative right-0 translate-x-0",
+              )}
+              aria-label={
+                sidebarCollapsed ? "Expandir sidebar" : "Colapsar sidebar"
+              }
+            >
+              {sidebarCollapsed ? (
+                <ChevronRight size={14} className="size-3.5" />
+              ) : (
+                <ChevronLeft size={14} className="size-3.5" />
+              )}
+            </Button>
+          </AnimateIcon>
         </div>
 
         <div className="min-h-0 flex-1 overflow-hidden">
@@ -440,36 +452,44 @@ export function Sidebar() {
                 {appNavigation.map((item) => {
                   const isActive = pathname === item.href;
                   const linkContent = (
-                    <Link
-                      href={item.href}
-                      className={cn(
-                        "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all duration-200",
-                        isActive
-                          ? "bg-brand-500/10 text-brand-500"
-                          : "text-muted-foreground hover:bg-accent hover:text-foreground",
-                        sidebarCollapsed && "justify-center px-2",
-                      )}
-                      aria-current={isActive ? "page" : undefined}
-                      data-tour={getNavTourId(item.href)}
+                    <AnimateIcon
+                      animateOnHover
+                      completeOnStop
+                      speed={1.25}
+                      asChild
                     >
-                      <item.icon
+                      <Link
+                        href={item.href}
                         className={cn(
-                          "h-5 w-5 shrink-0",
-                          isActive ? "text-brand-500" : "",
+                          "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all duration-200",
+                          isActive
+                            ? "bg-brand-500/10 text-brand-500"
+                            : "text-muted-foreground hover:bg-accent hover:text-foreground",
+                          sidebarCollapsed && "justify-center px-2",
                         )}
-                      />
-                      {!sidebarCollapsed ? (
-                        <>
-                          <span className="flex-1">{item.name}</span>
-                          {item.href === JOURNEY_HREF ? (
-                            <StreakPill enabled={!isPending && !!user} />
-                          ) : null}
-                          {item.badge ? (
-                            <PendingSubmitWeeksBadge count={item.badge} />
-                          ) : null}
-                        </>
-                      ) : null}
-                    </Link>
+                        aria-current={isActive ? "page" : undefined}
+                        data-tour={getNavTourId(item.href)}
+                      >
+                        <item.icon
+                          size={20}
+                          className={cn(
+                            "size-5 shrink-0",
+                            isActive ? "text-brand-500" : "",
+                          )}
+                        />
+                        {!sidebarCollapsed ? (
+                          <>
+                            <span className="flex-1">{item.name}</span>
+                            {item.href === JOURNEY_HREF ? (
+                              <StreakPill enabled={!isPending && !!user} />
+                            ) : null}
+                            {item.badge ? (
+                              <PendingSubmitWeeksBadge count={item.badge} />
+                            ) : null}
+                          </>
+                        ) : null}
+                      </Link>
+                    </AnimateIcon>
                   );
 
                   return (
@@ -516,28 +536,36 @@ export function Sidebar() {
                           pathname === item.href ||
                           pathname.startsWith(`${item.href}/`);
                         const linkContent = (
-                          <Link
-                            href={item.href}
-                            className={cn(
-                              "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all duration-200",
-                              isActive
-                                ? "bg-brand-500/10 text-brand-500"
-                                : "text-muted-foreground hover:bg-accent hover:text-foreground",
-                              sidebarCollapsed && "justify-center px-2",
-                            )}
-                            aria-current={isActive ? "page" : undefined}
-                            data-tour={getNavTourId(item.href)}
+                          <AnimateIcon
+                            animateOnHover
+                            completeOnStop
+                            speed={1.25}
+                            asChild
                           >
-                            <item.icon
+                            <Link
+                              href={item.href}
                               className={cn(
-                                "h-5 w-5 shrink-0",
-                                isActive ? "text-brand-500" : "",
+                                "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all duration-200",
+                                isActive
+                                  ? "bg-brand-500/10 text-brand-500"
+                                  : "text-muted-foreground hover:bg-accent hover:text-foreground",
+                                sidebarCollapsed && "justify-center px-2",
                               )}
-                            />
-                            {!sidebarCollapsed ? (
-                              <span>{item.name}</span>
-                            ) : null}
-                          </Link>
+                              aria-current={isActive ? "page" : undefined}
+                              data-tour={getNavTourId(item.href)}
+                            >
+                              <item.icon
+                                size={20}
+                                className={cn(
+                                  "size-5 shrink-0",
+                                  isActive ? "text-brand-500" : "",
+                                )}
+                              />
+                              {!sidebarCollapsed ? (
+                                <span>{item.name}</span>
+                              ) : null}
+                            </Link>
+                          </AnimateIcon>
                         );
 
                         return (

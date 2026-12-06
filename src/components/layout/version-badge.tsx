@@ -1,7 +1,8 @@
 "use client";
 
-import { Sparkles, Tag } from "lucide-react";
+import { Tag as TagStatic } from "lucide-react";
 import Link from "next/link";
+import { AnimateIcon, Sparkles, Tag } from "@/components/animate-ui/icons";
 import { Badge } from "@/components/ui/badge";
 import {
   Tooltip,
@@ -27,24 +28,26 @@ export function VersionBadge({
       return (
         <Tooltip>
           <TooltipTrigger asChild>
-            <Link
-              href={CHANGELOG_HREF}
-              onClick={markAsSeen}
-              aria-label={`Versão ${latestVersion} — Ver notas de lançamento`}
-              className="relative mx-auto flex h-8 w-8 items-center justify-center rounded-lg border border-border/40 bg-accent/40 text-[10px] font-mono text-muted-foreground transition-colors hover:border-brand-500/30 hover:bg-accent/80 hover:text-foreground"
-            >
-              {hasUnseen ? (
-                <>
-                  <Sparkles className="h-4 w-4 text-orange-400" />
-                  <span className="absolute -top-0.5 -right-0.5 flex h-2 w-2">
-                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-orange-400 opacity-75" />
-                    <span className="relative inline-flex h-2 w-2 rounded-full bg-orange-500 ring-2 ring-background" />
-                  </span>
-                </>
-              ) : (
-                <Tag className="h-4 w-4" />
-              )}
-            </Link>
+            <AnimateIcon animateOnHover completeOnStop speed={1.25} asChild>
+              <Link
+                href={CHANGELOG_HREF}
+                onClick={markAsSeen}
+                aria-label={`Versão ${latestVersion} — Ver notas de lançamento`}
+                className="relative mx-auto flex h-8 w-8 items-center justify-center rounded-lg border border-border/40 bg-accent/40 text-[10px] font-mono text-muted-foreground transition-colors hover:border-brand-500/30 hover:bg-accent/80 hover:text-foreground"
+              >
+                {hasUnseen ? (
+                  <>
+                    <Sparkles size={16} className="size-4 text-orange-400" />
+                    <span className="absolute -top-0.5 -right-0.5 flex h-2 w-2">
+                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-orange-400 opacity-75" />
+                      <span className="relative inline-flex h-2 w-2 rounded-full bg-orange-500 ring-2 ring-background" />
+                    </span>
+                  </>
+                ) : (
+                  <Tag size={16} className="size-4" />
+                )}
+              </Link>
+            </AnimateIcon>
           </TooltipTrigger>
           <TooltipContent side="right" className="text-xs">
             <span>
@@ -97,7 +100,7 @@ export function VersionBadge({
         className="flex items-center justify-between w-full px-2 py-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
       >
         <div className="flex items-center gap-1.5">
-          <Tag className="h-3.5 w-3.5 text-brand-500" />
+          <TagStatic className="h-3.5 w-3.5 text-brand-500" />
           <span>Versão da plataforma</span>
         </div>
         <Badge
@@ -115,7 +118,7 @@ export function VersionBadge({
       variant="outline"
       className="gap-1 border-brand-500/20 bg-brand-500/10 font-mono text-[11px] text-brand-400"
     >
-      <Tag className="h-3 w-3" />
+      <TagStatic className="h-3 w-3" />
       {latestVersion}
     </Badge>
   );

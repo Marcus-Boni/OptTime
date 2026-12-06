@@ -1,14 +1,11 @@
 "use client";
 
-import {
-  BookOpen,
-  Check,
-  CircleHelp,
-  Compass,
-  Keyboard,
-  Sparkles,
-} from "lucide-react";
+import { BookOpen, Check, Compass, Keyboard, Sparkles } from "lucide-react";
 import Link from "next/link";
+import {
+  AnimateIcon,
+  CircleQuestionMark,
+} from "@/components/animate-ui/icons";
 import { resolveTourIcon } from "@/components/onboarding/tour-icons";
 import { Button } from "@/components/ui/button";
 import {
@@ -60,25 +57,27 @@ export function HelpMenu({ role }: HelpMenuProps) {
     <DropdownMenu>
       <ActionTooltip label="Ajuda, tours e atalhos" side="bottom">
         <DropdownMenuTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="relative"
-            aria-label={
-              hasPendingSteps
-                ? `Ajuda e tours guiados. ${pendingCount} primeiros passos pendentes`
-                : "Ajuda e tours guiados"
-            }
-            data-tour="header-help"
-          >
-            <CircleHelp className="h-4.5 w-4.5" />
-            {hasPendingSteps ? (
-              <span
-                className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-brand-500 ring-2 ring-background"
-                aria-hidden="true"
-              />
-            ) : null}
-          </Button>
+          <AnimateIcon animateOnHover completeOnStop speed={1.25} asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="relative size-8 rounded-full"
+              aria-label={
+                hasPendingSteps
+                  ? `Ajuda e tours guiados. ${pendingCount} primeiros passos pendentes`
+                  : "Ajuda e tours guiados"
+              }
+              data-tour="header-help"
+            >
+              <CircleQuestionMark size={18} className="size-4.5" />
+              {hasPendingSteps ? (
+                <span
+                  className="absolute right-1 top-1 h-2 w-2 rounded-full bg-brand-500 ring-2 ring-background"
+                  aria-hidden="true"
+                />
+              ) : null}
+            </Button>
+          </AnimateIcon>
         </DropdownMenuTrigger>
       </ActionTooltip>
 
