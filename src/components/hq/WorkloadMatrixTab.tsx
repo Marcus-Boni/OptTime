@@ -12,7 +12,6 @@ import {
   useSensor,
   useSensors,
 } from "@dnd-kit/core";
-import { motion, useReducedMotion } from "framer-motion";
 import {
   Activity,
   AlertTriangle,
@@ -28,6 +27,7 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { motion, useReducedMotion } from "motion/react";
 import { useCallback, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { UserAvatar } from "@/components/shared/user-avatar";

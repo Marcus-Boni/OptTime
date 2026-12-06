@@ -1,8 +1,8 @@
 // biome-ignore-all lint/a11y/useSemanticElements: the resize handle follows the ARIA window-splitter pattern, which <hr> cannot express
 "use client";
 
-import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { GripVertical } from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ActionTooltip } from "@/components/ui/tooltip";

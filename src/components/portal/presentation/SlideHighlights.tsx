@@ -1,7 +1,7 @@
 "use client";
 
-import { motion, useReducedMotion } from "framer-motion";
 import { CheckCircle2, GitCommit, Sparkles, Tag } from "lucide-react";
+import { motion, useReducedMotion } from "motion/react";
 import Image from "next/image";
 import type { SlideProps } from "@/components/portal/presentation/types";
 import { Badge } from "@/components/ui/badge";

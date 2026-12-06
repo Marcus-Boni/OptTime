@@ -2,7 +2,6 @@
 
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
-import { motion, useReducedMotion } from "framer-motion";
 import {
   CalendarRange,
   CheckCircle2,
@@ -10,6 +9,7 @@ import {
   Layers,
   Sparkles,
 } from "lucide-react";
+import { motion, useReducedMotion } from "motion/react";
 import Image from "next/image";
 import type { SlideProps } from "@/components/portal/presentation/types";
 import { Badge } from "@/components/ui/badge";

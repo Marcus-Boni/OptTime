@@ -7,8 +7,8 @@
  * exists to prevent.
  */
 
-import { motion, useReducedMotion } from "framer-motion";
 import { History, Loader2, RefreshCw } from "lucide-react";
+import { motion, useReducedMotion } from "motion/react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 

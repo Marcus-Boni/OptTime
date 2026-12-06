@@ -2,7 +2,6 @@
 
 import { eachDayOfInterval, format } from "date-fns";
 import { ptBR } from "date-fns/locale";
-import { motion } from "framer-motion";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -15,6 +14,7 @@ import {
   Send,
   X,
 } from "lucide-react";
+import { motion } from "motion/react";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { useState } from "react";

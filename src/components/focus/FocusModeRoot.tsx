@@ -1,6 +1,6 @@
 "use client";
 
-import { AnimatePresence } from "framer-motion";
+import { AnimatePresence } from "motion/react";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { FocusModeOverlay } from "@/components/focus/FocusModeOverlay";

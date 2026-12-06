@@ -732,7 +732,7 @@ Todo componente segue esta ordem obrigatória:
 ```typescript
 // ─── 1. Imports externos ─────────────────────────────
 import { useState, useEffect } from 'react'
-import { motion } from 'framer-motion'
+import { motion } from 'motion/react'
 
 // ─── 2. Imports internos ─────────────────────────────
 import { Button } from '@/components/ui/button'

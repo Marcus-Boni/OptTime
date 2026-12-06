@@ -1,7 +1,7 @@
 "use client";
 
-import { motion } from "framer-motion";
 import { Lightbulb } from "lucide-react";
+import { motion } from "motion/react";
 import { useState } from "react";
 import { SuggestionForm, SuggestionList } from "@/components/suggestions";
 import { Button } from "@/components/ui/button";

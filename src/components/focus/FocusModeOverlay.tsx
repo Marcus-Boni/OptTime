@@ -1,6 +1,5 @@
 "use client";
 
-import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   Minimize2,
   Pause,
@@ -11,6 +10,7 @@ import {
   Square,
   X,
 } from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AmbientSoundControl } from "@/components/focus/AmbientSoundControl";
 import { FocusSettingsPanel } from "@/components/focus/FocusSettingsPanel";

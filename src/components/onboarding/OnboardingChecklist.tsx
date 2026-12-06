@@ -1,7 +1,7 @@
 "use client";
 
-import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { ArrowRight, Check, PartyPopper, Play } from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import Link from "next/link";
 import { useCallback } from "react";
 import { OnboardingProgressRing } from "@/components/onboarding/OnboardingProgressRing";

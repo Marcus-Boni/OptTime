@@ -1,6 +1,5 @@
 "use client";
 
-import { motion } from "framer-motion";
 import {
   BookOpen,
   Calendar,
@@ -9,6 +8,7 @@ import {
   Clock,
   Tag,
 } from "lucide-react";
+import { motion } from "motion/react";
 import { useState } from "react";
 import { UserAvatar } from "@/components/shared/user-avatar";
 import {

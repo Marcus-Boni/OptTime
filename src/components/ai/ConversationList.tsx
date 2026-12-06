@@ -2,7 +2,6 @@
 
 import { formatDistanceToNowStrict, isToday } from "date-fns";
 import { ptBR } from "date-fns/locale";
-import { AnimatePresence, motion } from "framer-motion";
 import {
   Check,
   MessageSquarePlus,
@@ -12,6 +11,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState } from "react";
 import { ActionTooltip } from "@/components/ui/tooltip";
 import type { TimeBotThreadSummary } from "@/hooks/use-timebot";

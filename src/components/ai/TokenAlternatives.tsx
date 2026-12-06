@@ -9,8 +9,8 @@
  * probability/confidence fills, and tracks edits in a revertible chip strip.
  */
 
-import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { Check, RotateCcw, X } from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 

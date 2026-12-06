@@ -7,8 +7,8 @@ import {
   startOfISOWeek,
   startOfMonth,
 } from "date-fns";
-import { motion } from "framer-motion";
 import { Sparkles } from "lucide-react";
+import { motion } from "motion/react";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";

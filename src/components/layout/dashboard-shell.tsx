@@ -1,6 +1,6 @@
 "use client";
 
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence, motion } from "motion/react";
 import { TimeBotWidget } from "@/components/ai";
 import { FocusModeRoot } from "@/components/focus";
 import { CelebrationHost } from "@/components/gamification/CelebrationHost";

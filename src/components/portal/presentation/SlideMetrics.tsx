@@ -1,6 +1,5 @@
 "use client";
 
-import { motion, useReducedMotion } from "framer-motion";
 import {
   Activity,
   BarChart3,
@@ -10,6 +9,7 @@ import {
   Layers,
   PieChart,
 } from "lucide-react";
+import { motion, useReducedMotion } from "motion/react";
 import { useMemo } from "react";
 import {
   Bar,

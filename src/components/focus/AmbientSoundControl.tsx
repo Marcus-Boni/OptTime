@@ -1,7 +1,7 @@
 "use client";
 
-import { motion, useReducedMotion } from "framer-motion";
 import { Volume1, Volume2, VolumeX } from "lucide-react";
+import { motion, useReducedMotion } from "motion/react";
 import { Slider } from "@/components/ui/slider";
 import {
   Tooltip,

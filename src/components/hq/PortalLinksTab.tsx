@@ -1,6 +1,5 @@
 "use client";
 
-import { motion } from "framer-motion";
 import {
   AlertTriangle,
   Ban,
@@ -19,6 +18,7 @@ import {
   Timer,
   Trash2,
 } from "lucide-react";
+import { motion } from "motion/react";
 import { useCallback, useState } from "react";
 import { toast } from "sonner";
 import { ProjectCombobox } from "@/components/time/ProjectCombobox";

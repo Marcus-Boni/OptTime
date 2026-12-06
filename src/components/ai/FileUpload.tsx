@@ -9,8 +9,8 @@
  * full-surface dropzone overlay and a declarative trigger button.
  */
 
-import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { UploadCloud } from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   createContext,
   useCallback,

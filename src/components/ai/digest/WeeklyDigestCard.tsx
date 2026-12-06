@@ -8,7 +8,6 @@
  * generated live.
  */
 
-import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   AlertTriangle,
   CalendarDays,
@@ -18,6 +17,7 @@ import {
   Sparkles,
   Users,
 } from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { GeneratedStamp, StaleNotice } from "@/components/ai/cached";

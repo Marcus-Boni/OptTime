@@ -16,7 +16,6 @@ import {
   subDays,
 } from "date-fns";
 import { ptBR } from "date-fns/locale";
-import { AnimatePresence, motion } from "framer-motion";
 import {
   ChevronDown,
   ChevronLeft,
@@ -24,6 +23,7 @@ import {
   Clock,
   Plus,
 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { type ComponentProps, useEffect, useMemo, useState } from "react";
 import { DayCollaborationPanel } from "@/components/collaboration/DayCollaborationPanel";
 import { SmartSuggestionsPanel } from "@/components/time/SmartSuggestionsPanel";

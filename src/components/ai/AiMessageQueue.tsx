@@ -10,7 +10,6 @@
  * immediately, then auto-dispatch sequentially when the active stream ends.
  */
 
-import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   ArrowDown,
   ArrowUp,
@@ -23,6 +22,7 @@ import {
   Play,
   X,
 } from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useState } from "react";
 import { ActionTooltip } from "@/components/ui/tooltip";
 import type { ChatAttachmentPayload } from "@/lib/ai/attachments";

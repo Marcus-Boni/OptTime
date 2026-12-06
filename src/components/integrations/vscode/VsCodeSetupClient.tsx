@@ -1,6 +1,5 @@
 "use client";
 
-import { motion } from "framer-motion";
 import {
   CircleDot,
   Coffee,
@@ -14,6 +13,7 @@ import {
   ShieldCheck,
   SlidersHorizontal,
 } from "lucide-react";
+import { motion } from "motion/react";
 import { useState } from "react";
 import { IntegrationBackLink } from "@/components/integrations/IntegrationBackLink";
 import { ApiTokenManager } from "@/components/integrations/mcp/ApiTokenManager";

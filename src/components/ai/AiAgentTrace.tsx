@@ -7,12 +7,6 @@
  */
 
 import {
-  AnimatePresence,
-  MotionConfig,
-  motion,
-  type Variants,
-} from "framer-motion";
-import {
   ChevronDown,
   Clock,
   Compass,
@@ -23,6 +17,12 @@ import {
   Sparkles,
   Users,
 } from "lucide-react";
+import {
+  AnimatePresence,
+  MotionConfig,
+  motion,
+  type Variants,
+} from "motion/react";
 import { useEffect, useId, useState } from "react";
 import type { ToolActivityItem } from "@/hooks/use-timebot";
 import { cn } from "@/lib/utils";

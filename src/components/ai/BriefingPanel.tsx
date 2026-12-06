@@ -1,6 +1,5 @@
 "use client";
 
-import { motion } from "framer-motion";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -14,6 +13,7 @@ import {
   Square,
   XCircle,
 } from "lucide-react";
+import { motion } from "motion/react";
 import type { TimeBotBriefing } from "@/hooks/use-timebot";
 import { cn, formatDuration } from "@/lib/utils";
 

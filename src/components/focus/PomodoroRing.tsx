@@ -1,6 +1,6 @@
 "use client";
 
-import { motion, useReducedMotion } from "framer-motion";
+import { motion, useReducedMotion } from "motion/react";
 import { PHASE_META } from "@/lib/focus/constants";
 import type { FocusPhase } from "@/lib/focus/types";
 import { cn } from "@/lib/utils";

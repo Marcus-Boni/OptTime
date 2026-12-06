@@ -2,7 +2,6 @@
 
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
-import { AnimatePresence, motion, type Variants } from "framer-motion";
 import {
   CalendarDays,
   ChevronDown,
@@ -14,6 +13,7 @@ import {
   Search,
   Users,
 } from "lucide-react";
+import { AnimatePresence, motion, type Variants } from "motion/react";
 import { useCallback, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { ApprovalCard } from "@/components/timesheets/ApprovalCard";

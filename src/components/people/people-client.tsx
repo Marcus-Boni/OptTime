@@ -1,7 +1,7 @@
 "use client";
 
-import { motion } from "framer-motion";
 import { Bell, Calendar, RefreshCw } from "lucide-react";
+import { motion } from "motion/react";
 import { useState } from "react";
 import { toast } from "sonner";
 import InviteUserDialog from "@/components/people/InviteUserDialog";

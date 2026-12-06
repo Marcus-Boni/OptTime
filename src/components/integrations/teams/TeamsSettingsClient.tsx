@@ -1,6 +1,5 @@
 "use client";
 
-import { motion } from "framer-motion";
 import {
   BellRing,
   CalendarCheck,
@@ -13,6 +12,7 @@ import {
   TerminalSquare,
   Trash2,
 } from "lucide-react";
+import { motion } from "motion/react";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { IntegrationBackLink } from "@/components/integrations/IntegrationBackLink";

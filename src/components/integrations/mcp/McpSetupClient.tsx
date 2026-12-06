@@ -1,6 +1,5 @@
 "use client";
 
-import { motion } from "framer-motion";
 import {
   Bot,
   Clock3,
@@ -9,6 +8,7 @@ import {
   Plug,
   ShieldCheck,
 } from "lucide-react";
+import { motion } from "motion/react";
 import { IntegrationBackLink } from "@/components/integrations/IntegrationBackLink";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";

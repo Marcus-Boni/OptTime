@@ -1,7 +1,7 @@
 "use client";
 
-import { motion } from "framer-motion";
 import { Lightbulb } from "lucide-react";
+import { motion } from "motion/react";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { Suggestion } from "@/hooks/use-suggestions";
 import type { SuggestionStatus } from "@/lib/db/schema";

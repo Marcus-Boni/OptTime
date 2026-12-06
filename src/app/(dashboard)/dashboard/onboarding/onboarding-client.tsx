@@ -1,6 +1,5 @@
 "use client";
 
-import { motion } from "framer-motion";
 import {
   BookOpen,
   Bot,
@@ -9,6 +8,7 @@ import {
   RotateCcw,
   Sparkles,
 } from "lucide-react";
+import { motion } from "motion/react";
 import Link from "next/link";
 import { useCallback } from "react";
 import { toast } from "sonner";

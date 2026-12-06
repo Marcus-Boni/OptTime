@@ -23,7 +23,7 @@
 
 Next.js 16 (App Router) · TypeScript strict · TailwindCSS v4 · shadcn/ui ·
 Better Auth (credentials + Microsoft Entra ID) · Azure Database for PostgreSQL +
-Drizzle ORM · Zustand · Framer Motion · Recharts · Biome.
+Drizzle ORM · Zustand · Motion (`motion/react`) · Recharts · Biome.
 
 Gerenciador de pacotes: **pnpm**.
 

@@ -1,6 +1,5 @@
 "use client";
 
-import { motion, useReducedMotion } from "framer-motion";
 import {
   CalendarX2,
   CircleSlash,
@@ -8,6 +7,7 @@ import {
   RefreshCw,
   UserX,
 } from "lucide-react";
+import { motion, useReducedMotion } from "motion/react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Tooltip,

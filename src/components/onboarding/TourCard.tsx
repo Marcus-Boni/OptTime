@@ -1,7 +1,7 @@
 "use client";
 
-import { motion, useReducedMotion } from "framer-motion";
 import { ArrowLeft, ArrowRight, Check, Lightbulb, X } from "lucide-react";
+import { motion, useReducedMotion } from "motion/react";
 import { Button } from "@/components/ui/button";
 import type { TourStep } from "@/lib/onboarding/types";
 

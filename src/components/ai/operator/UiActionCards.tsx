@@ -8,7 +8,6 @@
  * trigger — the user, or the assistant the moment the answer lands.
  */
 
-import { AnimatePresence, motion } from "framer-motion";
 import {
   ArrowRight,
   Check,
@@ -19,6 +18,7 @@ import {
   Sparkles,
   Zap,
 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useRouter } from "next/navigation";
 import { useCallback, useRef, useState } from "react";
 import { toast } from "sonner";

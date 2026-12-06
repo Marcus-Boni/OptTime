@@ -1,5 +1,6 @@
 "use client";
 
+import { ArrowRight, Play } from "lucide-react";
 import {
   motion,
   useInView,
@@ -7,8 +8,7 @@ import {
   useReducedMotion,
   useSpring,
   useTransform,
-} from "framer-motion";
-import { ArrowRight, Play } from "lucide-react";
+} from "motion/react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";

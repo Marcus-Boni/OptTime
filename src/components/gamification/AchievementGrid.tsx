@@ -1,7 +1,7 @@
 "use client";
 
-import { motion } from "framer-motion";
 import { Lock } from "lucide-react";
+import { motion } from "motion/react";
 import { useMemo, useState } from "react";
 import {
   CATEGORY_LABEL,

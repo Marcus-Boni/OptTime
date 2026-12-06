@@ -1,7 +1,7 @@
 "use client";
 
-import { motion, useReducedMotion } from "framer-motion";
 import { Info } from "lucide-react";
+import { motion, useReducedMotion } from "motion/react";
 import {
   Tooltip,
   TooltipContent,

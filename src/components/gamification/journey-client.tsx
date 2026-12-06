@@ -1,7 +1,7 @@
 "use client";
 
-import { motion } from "framer-motion";
 import { AlertCircle } from "lucide-react";
+import { motion } from "motion/react";
 import { AchievementGrid } from "@/components/gamification/AchievementGrid";
 import { ActivityTimeline } from "@/components/gamification/ActivityTimeline";
 import { BalanceCard } from "@/components/gamification/BalanceCard";

@@ -12,7 +12,6 @@
  * land in the operator audit log and stay undoable like any other AI action.
  */
 
-import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   AlertTriangle,
   Check,
@@ -28,6 +27,7 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";

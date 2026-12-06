@@ -1,13 +1,13 @@
 "use client";
 
+import { CheckCircle2, Clock, ShieldCheck } from "lucide-react";
 import {
   motion,
   useInView,
   useReducedMotion,
   useScroll,
   useSpring,
-} from "framer-motion";
-import { CheckCircle2, Clock, ShieldCheck } from "lucide-react";
+} from "motion/react";
 import { useRef } from "react";
 
 interface Step {

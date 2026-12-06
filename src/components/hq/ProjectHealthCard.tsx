@@ -2,7 +2,6 @@
 
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
-import { useReducedMotion } from "framer-motion";
 import {
   CalendarClock,
   ChevronDown,
@@ -12,6 +11,7 @@ import {
   TrendingUp,
   Users,
 } from "lucide-react";
+import { useReducedMotion } from "motion/react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import {

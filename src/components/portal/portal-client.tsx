@@ -2,7 +2,6 @@
 
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
-import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   Activity,
   CalendarRange,
@@ -23,6 +22,7 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";

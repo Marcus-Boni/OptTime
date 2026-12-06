@@ -1,7 +1,7 @@
 "use client";
 
-import { motion } from "framer-motion";
 import { Image as ImageIcon, Maximize2 } from "lucide-react";
+import { motion } from "motion/react";
 import { useState } from "react";
 import type { SuggestionAttachment } from "@/hooks/use-suggestions";
 import { formatFileSize } from "@/lib/image-utils";

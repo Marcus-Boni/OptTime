@@ -13,7 +13,7 @@ trigger: always_on
 ## 1. Identidade do Projeto
 
 **OptSolv Time Tracker** — sistema interno de registro e gestão de horas de trabalho.
-Stack: Next.js 16 App Router · TypeScript strict · TailwindCSS v4 · shadcn/ui · Better Auth · Azure Database for PostgreSQL + Drizzle ORM · Zustand · Framer Motion · Biome.
+Stack: Next.js 16 App Router · TypeScript strict · TailwindCSS v4 · shadcn/ui · Better Auth · Azure Database for PostgreSQL + Drizzle ORM · Zustand · Motion (`motion/react`) · Biome.
 Referência de PRD completo: `PRD.md` na raiz do projeto.
 
 ---
@@ -60,7 +60,7 @@ Estas regras se aplicam a **todo e qualquer** arquivo gerado. Sem exceção.
 ❌ NUNCA hardcode cores hex no JSX → use tokens CSS ou classes Tailwind do tema
 ❌ NUNCA anime layout properties (width, height, top) → use transform + opacity
 ❌ NUNCA ignore dark mode → toda classe de cor precisa ter variante dark:
-✅ SEMPRE respeite prefers-reduced-motion nas animações Framer Motion
+✅ SEMPRE respeite prefers-reduced-motion nas animações Motion (`motion/react`)
 ✅ SEMPRE use next/image com width e height explícitos
 ```
 
@@ -73,7 +73,7 @@ Estas regras se aplicam a **todo e qualquer** arquivo gerado. Sem exceção.
 
 ## Stack
 
-Next.js 15 App Router · TypeScript strict · TailwindCSS v4 · shadcn/ui · Better Auth · Azure Database for PostgreSQL + Drizzle ORM · Zustand · Framer Motion · Biome · Vercel
+Next.js 16 App Router · TypeScript strict · TailwindCSS v4 · shadcn/ui · Better Auth · Azure Database for PostgreSQL + Drizzle ORM · Zustand · Motion (`motion/react`) · Biome · Vercel
 
 ---
 
@@ -179,7 +179,7 @@ export type CreateTimeEntryInput = z.infer<typeof createTimeEntrySchema>;
 
 ---
 
-## Animações Framer Motion
+## Animações Motion (`motion/react`)
 
 ```typescript
 // Stagger (listas de cards)

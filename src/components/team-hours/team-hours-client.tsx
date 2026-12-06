@@ -1,8 +1,8 @@
 "use client";
 
 import { format } from "date-fns";
-import { motion } from "framer-motion";
 import { ChevronDown, Download, FilterX, Search, Users } from "lucide-react";
+import { motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { UserAvatar } from "@/components/shared/user-avatar";

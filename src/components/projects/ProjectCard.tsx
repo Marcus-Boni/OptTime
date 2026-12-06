@@ -1,6 +1,5 @@
 "use client";
 
-import { motion } from "framer-motion";
 import {
   CalendarRange,
   Cloud,
@@ -10,6 +9,7 @@ import {
   Trash2,
   User,
 } from "lucide-react";
+import { motion } from "motion/react";
 import Link from "next/link";
 import { ProjectPhaseBadge } from "@/components/projects/ProjectPhaseBadge";
 import { ProjectProgressBar } from "@/components/projects/ProjectProgressBar";

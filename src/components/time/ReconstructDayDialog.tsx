@@ -11,7 +11,6 @@
 
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
-import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   AlertTriangle,
   CalendarClock,
@@ -33,6 +32,7 @@ import {
   UsersRound,
   X,
 } from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useCallback, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { GeneratedStamp, StaleNotice } from "@/components/ai/cached";

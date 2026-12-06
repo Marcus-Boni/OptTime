@@ -9,7 +9,6 @@
  * remove triggers, and a built-in lightbox dialog for attached images.
  */
 
-import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   AlertCircle,
   CalendarDays,
@@ -20,6 +19,7 @@ import {
   Loader2,
   X,
 } from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { createContext, useContext, useMemo, useState } from "react";
 import {
   Dialog,

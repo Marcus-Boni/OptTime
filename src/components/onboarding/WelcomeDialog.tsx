@@ -1,6 +1,5 @@
 "use client";
 
-import { motion, useReducedMotion } from "framer-motion";
 import {
   ArrowRight,
   Bot,
@@ -11,6 +10,7 @@ import {
   Timer,
   Trophy,
 } from "lucide-react";
+import { motion, useReducedMotion } from "motion/react";
 import Image from "next/image";
 import { Button } from "@/components/ui/button";
 import {

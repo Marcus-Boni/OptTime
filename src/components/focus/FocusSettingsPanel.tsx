@@ -1,7 +1,7 @@
 "use client";
 
-import { motion } from "framer-motion";
 import { Check } from "lucide-react";
+import { motion } from "motion/react";
 import { useId } from "react";
 import { toast } from "sonner";
 import { Slider } from "@/components/ui/slider";

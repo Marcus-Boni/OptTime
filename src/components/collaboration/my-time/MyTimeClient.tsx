@@ -1,6 +1,5 @@
 "use client";
 
-import { motion, useReducedMotion } from "framer-motion";
 import {
   AlertCircle,
   CalendarRange,
@@ -9,6 +8,7 @@ import {
   Target,
   Users,
 } from "lucide-react";
+import { motion, useReducedMotion } from "motion/react";
 import type { ReactNode } from "react";
 import { useCallback, useMemo, useState } from "react";
 import { ActivityPortraitBar } from "@/components/collaboration/ActivityPortraitBar";

@@ -1,8 +1,8 @@
 "use client";
 
 import type { PlayerRef } from "@remotion/player";
-import { motion } from "framer-motion";
 import { Check, Pause, Play, RotateCcw, Sparkles } from "lucide-react";
+import { motion } from "motion/react";
 import dynamic from "next/dynamic";
 import Image from "next/image";
 import { useCallback, useRef, useState } from "react";

@@ -1,6 +1,5 @@
 "use client";
 
-import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   ExternalLink,
   GitCommitHorizontal,
@@ -11,6 +10,7 @@ import {
   SquareKanban,
   Users,
 } from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useMemo, useState } from "react";
 import { MeetingTitle } from "@/components/collaboration/MeetingTitle";
 import { Badge } from "@/components/ui/badge";

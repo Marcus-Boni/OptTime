@@ -1,7 +1,7 @@
 "use client";
 
-import { motion, useReducedMotion } from "framer-motion";
 import { CheckCircle2, Clock3, Play, RotateCcw } from "lucide-react";
+import { motion, useReducedMotion } from "motion/react";
 import { resolveTourIcon } from "@/components/onboarding/tour-icons";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";

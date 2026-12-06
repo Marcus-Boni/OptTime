@@ -1,6 +1,5 @@
 "use client";
 
-import { motion } from "framer-motion";
 import {
   BarChart3,
   CheckCircle2,
@@ -10,6 +9,7 @@ import {
   Sparkles,
   Users,
 } from "lucide-react";
+import { motion } from "motion/react";
 
 const sectionVariants = {
   hidden: { opacity: 0, y: 40 },

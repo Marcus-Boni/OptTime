@@ -9,7 +9,6 @@
  * semantic callouts, badges, key-value summaries, and interactive actions.
  */
 
-import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   AlertTriangle,
   ArrowDown,
@@ -26,6 +25,7 @@ import {
   Sparkles,
   XCircle,
 } from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import {
