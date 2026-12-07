@@ -8,6 +8,7 @@ import {
 import { createAzureDevOpsClient } from "@/lib/azure-devops/client";
 import { buildCommitAuthorCandidates } from "@/lib/azure-devops/commit-author";
 import { findAzureDevopsConfigByUserId } from "@/lib/azure-devops/config";
+import { buildCollaborationDay } from "@/lib/collaboration/service";
 import { db } from "@/lib/db";
 import { project, timeEntry, timeSuggestionFeedback } from "@/lib/db/schema";
 import { decrypt } from "@/lib/encryption";
@@ -19,10 +20,9 @@ import { mapWithConcurrencyLimit } from "@/lib/time-assistant/concurrency";
 import {
   buildDeterministicSuggestions,
   type NormalizedCommitActivity,
-  type NormalizedOutlookActivity,
 } from "@/lib/time-assistant/engine";
+import { todayInAppTimeZone } from "@/lib/timezone";
 import { getTimeSuggestionsSchema } from "@/lib/validations/time-suggestion.schema";
-import type { TeamCallSignal } from "@/types/collaboration";
 
 function safeParseBreakdown(raw: string | null) {
   if (!raw) return null;
@@ -223,14 +223,27 @@ export async function GET(req: Request): Promise<Response> {
 
     const weightAdjustments = getWeightAdjustments(recentFeedback);
 
-    const meetings: NormalizedOutlookActivity[] = [];
-    const calls: TeamCallSignal[] = [];
-
     let commits: NormalizedCommitActivity[] = [];
     const workItemsMap = new Map<
       number,
       { title: string; type?: string | null; state?: string | null }
     >();
+    const collaborationPromise =
+      date <= todayInAppTimeZone()
+        ? buildCollaborationDay({
+            headers: req.headers,
+            userId: session.user.id,
+            userEmail: session.user.email,
+            date,
+            skipPortrait: true,
+          }).catch((error: unknown) => {
+            console.warn("[time_suggestions][collaboration_unavailable]", {
+              date,
+              type: error instanceof Error ? error.name : "unknown",
+            });
+            return null;
+          })
+        : Promise.resolve(null);
     const config = await findAzureDevopsConfigByUserId(session.user.id);
 
     if (config?.commitAuthor) {
@@ -320,6 +333,21 @@ export async function GET(req: Request): Promise<Response> {
       }
     }
 
+    const collaboration = await collaborationPromise;
+    const meetings =
+      collaboration?.meetings
+        .filter((meeting) => meeting.confidence !== "low")
+        .map((meeting) => ({
+          id: meeting.id,
+          subject: meeting.title,
+          startDateTime:
+            meeting.measuredIntervals?.[0]?.startIso ?? meeting.startIso,
+          endDateTime:
+            meeting.measuredIntervals?.at(-1)?.endIso ?? meeting.endIso,
+          durationMinutes: meeting.minutes,
+          measured: Boolean(meeting.measuredMinutes),
+        })) ?? [];
+    const calls = collaboration?.calls ?? [];
     const suggestions = buildDeterministicSuggestions({
       date,
       commits,

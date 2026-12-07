@@ -29,6 +29,7 @@ export interface NormalizedOutlookActivity {
   startDateTime: string;
   endDateTime: string;
   durationMinutes: number;
+  measured?: boolean;
 }
 
 export interface RecentEntryActivity {
@@ -700,7 +701,9 @@ export function buildDeterministicSuggestions({
   for (const meeting of meetings) {
     const score = Math.min(1, Math.max(0.5, 0.78 + meetingBoost));
     const description = meeting.subject || "Reunião";
-    const duration = Math.max(15, meeting.durationMinutes);
+    const duration = meeting.measured
+      ? meeting.durationMinutes
+      : Math.max(15, meeting.durationMinutes);
 
     if (
       hasVerySimilarEntry(existingEntries, {
@@ -734,7 +737,9 @@ export function buildDeterministicSuggestions({
       score,
       confidence: confidenceFromScore(score),
       reasons: [
-        "Evento do Outlook considerado sinal de alta confiança.",
+        meeting.measured
+          ? "Duração medida pela sua participação no Teams."
+          : "Duração estimada pelo horário do convite no Outlook.",
         "Escolha o projeto antes de lançar; commits feitos durante a reunião não definem o projeto dela.",
       ],
       sourceBreakdown: {

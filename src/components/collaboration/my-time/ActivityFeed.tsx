@@ -93,7 +93,7 @@ function meetingToAction(meeting: MeetingSignal): PeriodAction {
     // The browser's own calendar, not the UTC prefix of the instant: a late
     // meeting would otherwise be filed under tomorrow.
     date: formatLocalDate(new Date(meeting.startIso)),
-    timestampIso: meeting.startIso,
+    timestampIso: meeting.measuredIntervals?.[0]?.startIso ?? meeting.startIso,
     context: formatMeetingRange(meeting),
     minutes: meeting.minutes,
     url: null,

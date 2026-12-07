@@ -70,6 +70,10 @@ export interface MeetingSignal {
   joinWebUrl?: string | null;
   /** Actual duration measured via Teams call session or attendance report. */
   measuredMinutes?: number | null;
+  /** Measured participation is independent of the displayed calendar span. */
+  measuredIntervals?: Array<{ startIso: string; endIso: string }>;
+  scheduledStartIso?: string;
+  scheduledEndIso?: string;
   isOrganizer: boolean;
   /** Part of a recurring series. */
   isRecurring: boolean;
@@ -504,6 +508,10 @@ export interface TeamCallSignal {
   date?: string;
   intervals?: Array<{ startIso: string; endIso: string }>;
   joinWebUrl?: string | null;
+  /** Room boundaries identify the occurrence, even if the person joined late. */
+  occurrenceStartIso?: string;
+  occurrenceEndIso?: string;
+  isChannelMeeting?: boolean;
   alreadyLogged?: boolean;
   wasClipped?: boolean;
   startIso: string;

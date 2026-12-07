@@ -430,11 +430,12 @@ async function main(): Promise<number> {
         verb: string,
         proposalId: string,
         extra: Record<string, unknown> = {},
+        meetingId = `evt-${proposalId}`,
       ) => {
         await db.insert(teamsMeetingNudge).values({
           id: crypto.randomUUID(),
           userId: member.id,
-          meetingId: `evt-${proposalId}`,
+          meetingId,
           meetingDate: today,
           proposalId,
           status: "sent",
@@ -482,6 +483,27 @@ async function main(): Promise<number> {
         "nudge marcado como lançado",
         logged.status === "logged",
         String(logged.status),
+      );
+
+      const callId = `channel-${crypto.randomUUID()}:${today}`;
+      const callLogged = await nudgeAction(
+        "log.confirm",
+        crypto.randomUUID(),
+        {
+          projectId: projectRow.id,
+          duration: "28min",
+          date: today,
+          description: "Descrição editada antes de confirmar",
+        },
+        `teams_call:${callId}`,
+      );
+      const { getAcceptedCallIds } = await import(
+        "@/lib/collaboration/call-feedback"
+      );
+      harness.check(
+        "registro da chamada do canal é reconhecido pelas telas mesmo com descrição editada",
+        callLogged.status === "logged" &&
+          (await getAcceptedCallIds(member.id, today, today)).has(callId),
       );
 
       const dismissed = await nudgeAction(

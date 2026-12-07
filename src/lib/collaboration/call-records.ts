@@ -9,6 +9,7 @@
  * and only counts the session intervals that contain the current user.
  */
 
+import { isTeamsChannelMeeting } from "@/lib/collaboration/fusion";
 import { normalizeTimeZone, shiftDay } from "@/lib/timezone";
 import type { TeamCallSignal } from "@/types/collaboration";
 
@@ -281,7 +282,7 @@ function buildWindowBounds(
   const timeZone = normalizeTimeZone(rawTimeZone);
   const start = localDateTimeToUtc(`${from}T00:00:00`, timeZone);
   const end = localDateTimeToUtc(`${shiftDay(to, 1)}T00:00:00`, timeZone);
-  const now = new Date();
+  const now = new Date(Date.now());
   const retentionStart = new Date(now.getTime() - CALL_RECORDS_RETENTION_MS);
   const carryoverStart = new Date(start.getTime() - CARRYOVER_LOOKBACK_MS);
   const listStart = new Date(
@@ -402,7 +403,7 @@ function endpointIdentity(endpoint: GraphEndpoint | null | undefined): {
 function clipInterval(
   startIso: string | undefined,
   endIso: string | undefined,
-  window: WindowBounds,
+  window: Pick<WindowBounds, "start" | "end">,
 ): CallInterval | null {
   if (!startIso || !endIso) return null;
 
@@ -421,6 +422,36 @@ function clipInterval(
     startIso: clippedStart.toISOString(),
     endIso: clippedEnd.toISOString(),
   };
+}
+
+/** Same personal interval bounds when the records were fetched for a period. */
+export function scopeCallRecordsToDay(
+  calls: readonly TeamCallRecordSignal[],
+  bounds: { startIso: string; endIso: string },
+): TeamCallRecordSignal[] {
+  const window = {
+    start: new Date(bounds.startIso),
+    end: new Date(bounds.endIso),
+  };
+  return calls.flatMap((call) => {
+    const intervals = (call.intervals ?? []).flatMap((interval) => {
+      const clipped = clipInterval(interval.startIso, interval.endIso, window);
+      return clipped ? [clipped] : [];
+    });
+    const first = intervals[0];
+    const last = intervals.at(-1);
+    const minutes = intervalMinutes(intervals);
+    if (!first || !last || minutes < 1) return [];
+    return [
+      {
+        ...call,
+        intervals,
+        startIso: first.startIso,
+        endIso: last.endIso,
+        minutes,
+      },
+    ];
+  });
 }
 
 function mergeIntervals(intervals: CallInterval[]): CallInterval[] {
@@ -512,6 +543,9 @@ function buildCallSignal(
     mediaTypes: [...mediaTypes],
     intervals: mergedIntervals,
     joinWebUrl: record.joinWebUrl ?? null,
+    occurrenceStartIso: record.startDateTime,
+    occurrenceEndIso: record.endDateTime,
+    isChannelMeeting: isTeamsChannelMeeting(record.joinWebUrl),
   };
 }
 

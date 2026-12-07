@@ -26,7 +26,7 @@ import {
 } from "@/lib/collaboration/mailbox";
 import {
   buildMeetingSignals,
-  type RawCalendarEvent,
+  toRawCalendarEvent,
 } from "@/lib/collaboration/meetings";
 import { buildCallRecordsStatus } from "@/lib/collaboration/source-status";
 import { db } from "@/lib/db";
@@ -48,34 +48,6 @@ import type {
 
 /** Historical fallback: a 40h week spread over five days. */
 const DEFAULT_WEEKLY_CAPACITY_HOURS = 40;
-
-/** Graph returns UTC instants; only the app timezone knows where a day ends. */
-function toRawCalendarEvent(event: OutlookEvent): RawCalendarEvent {
-  return {
-    id: event.id,
-    subject: event.subject ?? "",
-    startIso: `${event.start.dateTime}Z`,
-    endIso: `${event.end.dateTime}Z`,
-    isAllDay: Boolean(event.isAllDay),
-    isCancelled: Boolean(event.isCancelled),
-    isOrganizer: Boolean(event.isOrganizer),
-    showAs: event.showAs ?? null,
-    sensitivity: event.sensitivity ?? null,
-    type: event.type ?? null,
-    seriesMasterId: event.seriesMasterId ?? null,
-    originalStartIso: event.originalStart ?? null,
-    isOnlineMeeting: Boolean(event.isOnlineMeeting),
-    joinWebUrl: event.onlineMeeting?.joinUrl ?? null,
-    onlineMeetingProvider: event.onlineMeetingProvider ?? null,
-    responseStatus: event.responseStatus?.response ?? null,
-    attendees: (event.attendees ?? []).map((attendee) => ({
-      name: attendee.emailAddress?.name ?? null,
-      email: attendee.emailAddress?.address ?? null,
-      type: attendee.type ?? null,
-      response: attendee.status?.response ?? null,
-    })),
-  };
-}
 
 export interface BuildCollaborationDayInput {
   /**
@@ -117,6 +89,8 @@ export async function buildCollaborationDay({
       .select({
         description: timeEntry.description,
         duration: timeEntry.duration,
+        startTime: timeEntry.startTime,
+        endTime: timeEntry.endTime,
       })
       .from(timeEntry)
       .where(
@@ -237,7 +211,7 @@ export async function buildCollaborationDay({
     internalDomain: allowedEmailDomain,
     existingDescriptions,
     includePrivate,
-    keepLogged,
+    keepLogged: true,
   });
 
   const callRecords = await callsPromise;
@@ -268,8 +242,24 @@ export async function buildCollaborationDay({
         ),
     ],
     existingDescriptions,
+    existingIntervals: entries,
     keepLogged,
   });
+
+  const visibleMeetings = keepLogged
+    ? fusedMeetings
+    : fusedMeetings.filter((meeting) => !meeting.alreadyLogged);
+  if (!keepLogged) {
+    for (const meeting of fusedMeetings) {
+      if (!meeting.alreadyLogged) continue;
+      exclusions.push({
+        id: meeting.id,
+        subject: meeting.title,
+        minutes: meeting.minutes,
+        reason: "already_logged",
+      });
+    }
+  }
 
   // ── Viva Insights portrait (an extra) ──
   const portrait = skipPortrait
@@ -297,7 +287,7 @@ export async function buildCollaborationDay({
     date,
     calls,
     callStatus,
-    meetings: fusedMeetings,
+    meetings: visibleMeetings,
     exclusions,
     portrait,
     loggedMinutes,

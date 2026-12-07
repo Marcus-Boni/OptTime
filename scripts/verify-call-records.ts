@@ -322,12 +322,12 @@ async function verifyGraphShapeFilteringAndIntervals(): Promise<void> {
 async function verifyTotalDeadlineReturnsPartial(): Promise<void> {
   setValidConfig();
   const realDateNow = Date.now;
-  let now = 1_000_000;
+  let now = realDateNow();
   Date.now = (): number => now;
 
   const capture = installFetchMock((url) => {
     if (url.includes("login.microsoftonline.com")) {
-      now = 1_015_001;
+      now += 15_001;
       return { body: { access_token: "token" } };
     }
 
@@ -454,13 +454,22 @@ async function verifyRetentionAndFutureBounds(): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  await verifyMissingIdentityFailsClosed();
-  await verifyGraphShapeFilteringAndIntervals();
-  await verifyPaginationAndSsrfGuard();
-  await verifyForbiddenNeedsAdminConsent();
-  await verifyInvalidTenantConfig();
-  await verifyRetentionAndFutureBounds();
-  await verifyTotalDeadlineReturnsPartial();
+  // Keep fixed September fixtures within retention while real elapsed time
+  // still advances for the deadline test.
+  const realNow = Date.now;
+  const offset = Date.parse("2026-09-27T12:00:00Z") - realNow();
+  Date.now = () => realNow() + offset;
+  try {
+    await verifyMissingIdentityFailsClosed();
+    await verifyGraphShapeFilteringAndIntervals();
+    await verifyPaginationAndSsrfGuard();
+    await verifyForbiddenNeedsAdminConsent();
+    await verifyInvalidTenantConfig();
+    await verifyRetentionAndFutureBounds();
+    await verifyTotalDeadlineReturnsPartial();
+  } finally {
+    Date.now = realNow;
+  }
 
   console.info("[verify-call-records] ok");
 }

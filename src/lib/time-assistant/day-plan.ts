@@ -574,11 +574,9 @@ export async function buildDayPlanForUser({
       const evidence = memory.meetings.get(meeting.id);
       const attendance = evidence?.attendance;
       const transcript = evidence?.transcriptSummary;
-      if (
-        attendance &&
-        attendance.totalMinutes > 0 &&
-        attendance.totalMinutes < 5
-      ) {
+      const measuredMinutes =
+        meeting.measuredMinutes ?? attendance?.totalMinutes;
+      if (!meeting.measuredMinutes && measuredMinutes && measuredMinutes < 5) {
         return [];
       }
       return [
@@ -589,8 +587,10 @@ export async function buildDayPlanForUser({
           startIso: meeting.startIso,
           endIso: meeting.endIso,
           minutes: meeting.minutes,
-          attendanceMinutes: attendance?.totalMinutes || undefined,
-          attendedFromIso: attendance?.intervals[0]?.joinedAt,
+          attendanceMinutes: measuredMinutes,
+          attendedFromIso:
+            meeting.measuredIntervals?.[0]?.startIso ??
+            attendance?.intervals[0]?.joinedAt,
           summary: transcript?.text,
           confidence: meeting.confidence,
           evidence: meeting.evidence,

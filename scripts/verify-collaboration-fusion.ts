@@ -192,4 +192,205 @@ assert.equal(loggedFusion.fusedCallIds.has("call-cidade"), true);
 assert.equal(loggedFusion.remainingCalls.length, 0);
 assert.equal(loggedFusion.meetings[0].alreadyLogged, true);
 
+// Channel calls share the conversation thread while each occurrence has its own path.
+const sicoobCallUrl =
+  "https://teams.microsoft.com/l/meetup-join/19%3Asicoob%40thread.tacv2/200?context=calendar";
+const sicoobCalendar: MeetingSignal = {
+  ...meetingCidade,
+  id: "sicoob-calendar",
+  title: "Sicoob - Imersão do Portal Interno",
+  subject: "Sicoob - Imersão do Portal Interno",
+  startIso: "2026-12-07T17:00:00.000Z",
+  endIso: "2026-12-07T18:00:00.000Z",
+  scheduledMinutes: 60,
+  minutes: 60,
+  joinWebUrl: sicoobCallUrl,
+};
+const sicoobRecordUrl =
+  "https://teams.microsoft.com/l/meetup-join/19:sicoob@thread.tacv2/200?context=record";
+
+function groupCall(
+  id: string,
+  startIso: string,
+  endIso: string,
+  joinWebUrl: string | null,
+): TeamCallSignal {
+  return {
+    ...callCidade,
+    id,
+    date: undefined,
+    startIso,
+    endIso,
+    minutes: Math.floor((Date.parse(endIso) - Date.parse(startIso)) / 60_000),
+    intervals: [{ startIso, endIso }],
+    joinWebUrl,
+  };
+}
+
+const sicoobMorning = groupCall(
+  "sicoob-morning",
+  "2026-12-07T13:12:02.000Z",
+  "2026-12-07T13:23:32.000Z",
+  sicoobRecordUrl.replace("/200?", "/100?"),
+);
+const directGroupCall = groupCall(
+  "direct-group",
+  "2026-12-07T14:24:22.000Z",
+  "2026-12-07T14:38:57.000Z",
+  null,
+);
+const marcaCall = groupCall(
+  "marca",
+  "2026-12-07T14:58:06.000Z",
+  "2026-12-07T15:26:13.000Z",
+  sicoobRecordUrl.replace("19:sicoob", "19:marca"),
+);
+const sicoobAfternoon = groupCall(
+  "sicoob-afternoon",
+  "2026-12-07T17:01:31.000Z",
+  "2026-12-07T18:07:23.000Z",
+  sicoobRecordUrl,
+);
+const sicoobFollowUp = groupCall(
+  "sicoob-follow-up",
+  "2026-12-07T18:07:51.000Z",
+  "2026-12-07T18:19:19.000Z",
+  sicoobRecordUrl.replace("/200?", "/300?"),
+);
+const lbhCall = groupCall(
+  "lbh",
+  "2026-12-07T18:19:50.000Z",
+  "2026-12-07T19:32:59.000Z",
+  sicoobRecordUrl.replace("19:sicoob", "19:lbh"),
+);
+
+const sicoobFusion = fuseMeetingsAndCalls({
+  meetings: [sicoobCalendar],
+  calls: [
+    sicoobMorning,
+    directGroupCall,
+    marcaCall,
+    sicoobAfternoon,
+    sicoobFollowUp,
+    lbhCall,
+  ],
+});
+assert.equal(
+  sicoobFusion.meetings[0].measuredMinutes,
+  65,
+  "only personal time in the invited channel occurrence counts",
+);
+assert.deepEqual(
+  sicoobFusion.meetings[0].measuredIntervals,
+  sicoobAfternoon.intervals,
+  "measured presence preserves when the user actually joined",
+);
+assert.equal(sicoobFusion.meetings[0].scheduledEndIso, sicoobCalendar.endIso);
+assert.deepEqual(
+  [...sicoobFusion.fusedCallIds],
+  [sicoobAfternoon.id],
+  "equivalent escaped links must match the specific channel occurrence",
+);
+assert.deepEqual(
+  buildDayCallSignals({
+    calls: sicoobFusion.remainingCalls,
+    date: "2026-12-07",
+    startIso: "2026-12-07T03:00:00.000Z",
+    endIso: "2026-12-08T03:00:00.000Z",
+    calendar: sicoobFusion.meetings,
+    existingDescriptions: [],
+  }).map(({ id, minutes }) => [id, minutes]),
+  [
+    ["sicoob-morning:2026-12-07", 11],
+    ["direct-group:2026-12-07", 14],
+    ["marca:2026-12-07", 28],
+    ["sicoob-follow-up:2026-12-07", 11],
+    ["lbh:2026-12-07", 73],
+  ],
+  "independent channel and direct calls remain available for registration",
+);
+
+const previousOccurrence = groupCall(
+  "sicoob-previous-day",
+  "2026-12-06T17:02:00.000Z",
+  "2026-12-06T18:00:00.000Z",
+  sicoobRecordUrl,
+);
+const crossDayFusion = fuseMeetingsAndCalls({
+  meetings: [sicoobCalendar],
+  calls: [previousOccurrence],
+});
+assert.deepEqual(
+  crossDayFusion.remainingCalls.map(({ id }) => id),
+  [previousOccurrence.id],
+  "reusing a link on another day does not identify the calendar occurrence",
+);
+
+const simultaneousCall = groupCall(
+  "sicoob-simultaneous",
+  sicoobAfternoon.startIso,
+  sicoobAfternoon.endIso,
+  sicoobRecordUrl.replace("/200?", "/400?"),
+);
+const simultaneousFusion = fuseMeetingsAndCalls({
+  meetings: [sicoobCalendar],
+  calls: [simultaneousCall],
+});
+assert.deepEqual(
+  simultaneousFusion.remainingCalls.map(({ id }) => id),
+  [simultaneousCall.id],
+  "overlap cannot override two different known occurrence links",
+);
+
+const lateArrival = {
+  ...groupCall(
+    "sicoob-late-arrival",
+    "2026-12-07T18:02:00.000Z",
+    "2026-12-07T18:12:00.000Z",
+    sicoobRecordUrl,
+  ),
+  occurrenceStartIso: "2026-12-07T17:59:00.000Z",
+  occurrenceEndIso: "2026-12-07T18:12:00.000Z",
+};
+const lateArrivalFusion = fuseMeetingsAndCalls({
+  meetings: [sicoobCalendar],
+  calls: [lateArrival],
+});
+assert.equal(
+  lateArrivalFusion.meetings[0].measuredMinutes,
+  10,
+  "room overlap resolves the occurrence while only the user's presence is counted",
+);
+
+const threadOnlyCall = {
+  ...simultaneousCall,
+  isChannelMeeting: true,
+  joinWebUrl: sicoobRecordUrl.replace("/200?", "/0?"),
+};
+const threadOnlyFusion = fuseMeetingsAndCalls({
+  meetings: [sicoobCalendar],
+  calls: [threadOnlyCall],
+});
+assert.deepEqual(
+  threadOnlyFusion.remainingCalls.map(({ id }) => id),
+  [threadOnlyCall.id],
+  "a channel link without an occurrence leaves the call unassigned",
+);
+
+const simultaneousCalendar = { ...sicoobCalendar, id: "sicoob-other-invite" };
+for (const meetings of [
+  [sicoobCalendar, simultaneousCalendar],
+  [simultaneousCalendar, sicoobCalendar],
+]) {
+  const ambiguousFusion = fuseMeetingsAndCalls({
+    meetings,
+    calls: [sicoobAfternoon],
+  });
+  assert.deepEqual(
+    ambiguousFusion.remainingCalls.map(({ id }) => id),
+    [sicoobAfternoon.id],
+    "equally plausible invitations leave the call unassigned in either order",
+  );
+}
+
 process.stdout.write("smart fusion rules OK\n");

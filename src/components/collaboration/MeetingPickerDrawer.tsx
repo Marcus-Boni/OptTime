@@ -14,8 +14,9 @@ import { Switch } from "@/components/ui/switch";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useCollaborationDay } from "@/hooks/use-collaboration-day";
 import { useUserTimePreferences } from "@/hooks/use-user-time-preferences";
-import { parseLocalDate } from "@/lib/utils";
-import type { MeetingSignal } from "@/types/collaboration";
+import { describeTeamCall } from "@/lib/collaboration/calls";
+import { formatDuration, parseLocalDate } from "@/lib/utils";
+import type { MeetingSignal, TeamCallSignal } from "@/types/collaboration";
 
 const SKELETON_KEYS = ["picker-1", "picker-2", "picker-3"];
 
@@ -25,10 +26,11 @@ export interface MeetingPickerDrawerProps {
   /** YYYY-MM-DD being filled. */
   selectedDate: string;
   onSelectMeeting: (meeting: MeetingSignal) => void;
+  onSelectCall: (call: TeamCallSignal) => void;
 }
 
 /**
- * The day's meetings, alongside the entry form, for picking one.
+ * The day's meetings and calls, alongside the entry form, for picking one.
  *
  * Reads the same `CollaborationDay` as the day panel, so a meeting the person
  * declined or that lost a double-booking never shows up here either — before
@@ -37,13 +39,14 @@ export interface MeetingPickerDrawerProps {
  *
  * The difference is the job, not the data: the panel is a multi-select for
  * closing the day, this is a single pick that fills the fields beside it. It
- * asks for already-logged meetings so they stay visible as "Já registrado".
+ * keeps logged activity visible as "Já registrado".
  */
 export function MeetingPickerDrawer({
   open,
   onOpenChange,
   selectedDate,
   onSelectMeeting,
+  onSelectCall,
 }: MeetingPickerDrawerProps) {
   const { preferences, updatePreferences } = useUserTimePreferences();
   const { day, isLoading, isRefreshing, error, reload } = useCollaborationDay({
@@ -81,13 +84,27 @@ export function MeetingPickerDrawer({
 
   const isPending = isLoading;
 
-  const meetings = day?.meetings ?? [];
-  const pending = meetings.filter((meeting) => !meeting.alreadyLogged);
+  const activities = [
+    ...(day?.meetings ?? []).map((meeting) => ({
+      kind: "meeting" as const,
+      activity: meeting,
+    })),
+    ...(day?.calls ?? []).map((call) => ({
+      kind: "call" as const,
+      activity: call,
+    })),
+  ];
+  const pending = activities.filter(
+    ({ activity }) => !activity.alreadyLogged,
+  ).length;
   // What still needs doing floats to the top; the rest stays in chronological
   // order so the day still reads as a timeline.
-  const ordered = [...meetings].sort((a, b) => {
-    if (a.alreadyLogged !== b.alreadyLogged) return a.alreadyLogged ? 1 : -1;
-    return new Date(a.startIso).getTime() - new Date(b.startIso).getTime();
+  activities.sort((a, b) => {
+    return (
+      Number(Boolean(a.activity.alreadyLogged)) -
+        Number(Boolean(b.activity.alreadyLogged)) ||
+      Date.parse(a.activity.startIso) - Date.parse(b.activity.startIso)
+    );
   });
   const formattedDate = format(
     parseLocalDate(selectedDate),
@@ -98,12 +115,15 @@ export function MeetingPickerDrawer({
   return (
     <TooltipProvider delayDuration={200}>
       <div className="flex h-full min-h-0 flex-col bg-muted/5 md:bg-background">
-        <div className="border-b border-border/60 px-4 py-4 sm:px-5">
+        <div
+          className="border-b border-border/60 px-4 py-4 sm:px-5"
+          data-tour="activity-picker"
+        >
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <div className="flex items-center gap-2 text-[10px] font-medium uppercase tracking-[0.12em] text-muted-foreground/80">
                 <CalendarClock className="size-3" aria-hidden="true" />
-                Reuniões do dia
+                Reuniões e chamadas
               </div>
               <h3 className="mt-0.5 font-display text-sm font-bold capitalize text-foreground">
                 {formattedDate}
@@ -119,7 +139,7 @@ export function MeetingPickerDrawer({
                   ? "Lendo…"
                   : isRefreshing
                     ? "Atualizando…"
-                    : `${pending.length} ${pending.length === 1 ? "pendente" : "pendentes"}`}
+                    : `${pending} ${pending === 1 ? "pendente" : "pendentes"}`}
               </Badge>
               <button
                 type="button"
@@ -156,7 +176,7 @@ export function MeetingPickerDrawer({
         >
           {isPending && (
             <output
-              aria-label="Carregando reuniões do dia"
+              aria-label="Carregando reuniões e chamadas do dia"
               className="block space-y-3"
             >
               {SKELETON_KEYS.map((key) => (
@@ -189,23 +209,67 @@ export function MeetingPickerDrawer({
             </p>
           ))}
 
-          {day && !error && meetings.length === 0 && (
+          {day && !error && activities.length === 0 && (
             <div className="rounded-xl border border-dashed border-border bg-card/50 p-5 text-sm text-muted-foreground">
               {day.exclusions.length > 0
-                ? "Nenhuma reunião elegível nesta data — veja abaixo o que foi descartado."
-                : "Nenhuma reunião encontrada para esta data."}
+                ? "Nenhuma reunião ou chamada disponível nesta data. Veja abaixo os eventos descartados."
+                : "Nenhuma reunião ou chamada encontrada para esta data."}
             </div>
           )}
 
           {!isPending &&
-            ordered.map((meeting) => (
-              <MeetingCard
-                key={meeting.id}
-                meeting={meeting}
-                onPick={onSelectMeeting}
-                disabled={isRefreshing}
-              />
-            ))}
+            activities.map((item) => {
+              if (item.kind === "meeting") {
+                return (
+                  <MeetingCard
+                    key={`meeting:${item.activity.id}`}
+                    meeting={item.activity}
+                    onPick={onSelectMeeting}
+                    disabled={isRefreshing}
+                  />
+                );
+              }
+
+              const call = item.activity;
+              const description = describeTeamCall(call);
+              return (
+                <div
+                  key={`call:${call.id}`}
+                  className="rounded-xl border border-border/60 bg-card/80 p-3 shadow-sm"
+                >
+                  <h4 className="break-words text-sm font-semibold text-foreground">
+                    {description}
+                  </h4>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {call.wasClipped
+                      ? "Participação medida, ajustada para evitar sobreposição"
+                      : "Participação medida no Teams"}
+                  </p>
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+                      {format(new Date(call.startIso), "HH:mm")} –{" "}
+                      {format(new Date(call.endIso), "HH:mm")} ·{" "}
+                      {formatDuration(call.minutes)}
+                    </span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={call.alreadyLogged ? "outline" : "default"}
+                      className="h-8 shrink-0 rounded-lg px-3 text-xs font-medium"
+                      aria-label={
+                        call.alreadyLogged
+                          ? undefined
+                          : `Usar chamada — ${description}`
+                      }
+                      disabled={isRefreshing || call.alreadyLogged}
+                      onClick={() => onSelectCall(call)}
+                    >
+                      {call.alreadyLogged ? "Já registrado" : "Usar chamada"}
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
 
           {day && <MeetingExclusionsNote exclusions={day.exclusions} />}
         </div>

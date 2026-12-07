@@ -209,7 +209,7 @@ export function TimeEntryFormFields({
                 ? `${descriptionVariants?.sourceLabel ?? "Sugestão inteligente"} pronta para edição (${descriptionCount}).`
                 : description.length > 0
                   ? `${descriptionCount}.`
-                  : "A agenda do Outlook pode preencher esse campo automaticamente."}
+                  : "Use a agenda do Outlook ou as chamadas do Teams para preencher a descrição."}
             </p>
             {onOpenAgenda ? (
               <button
@@ -218,7 +218,7 @@ export function TimeEntryFormFields({
                 onClick={onOpenAgenda}
               >
                 <CalendarClock className="h-3.5 w-3.5" />
-                <span>Integração Outlook</span>
+                <span>Reuniões e chamadas</span>
               </button>
             ) : null}
           </div>

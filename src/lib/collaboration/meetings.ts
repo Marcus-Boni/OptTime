@@ -18,6 +18,7 @@ import {
   foldText,
   looksLikeRitual,
 } from "@/lib/collaboration/naming";
+import type { OutlookEvent } from "@/lib/microsoft-graph";
 import type {
   MeetingAcceptance,
   MeetingExclusion,
@@ -73,6 +74,34 @@ export interface RawCalendarEvent {
   /** The signed-in user's own response to the invitation. */
   responseStatus: string | null;
   attendees: RawCalendarAttendee[];
+}
+
+/** Graph returns UTC instants; only the app timezone knows where a day ends. */
+export function toRawCalendarEvent(event: OutlookEvent): RawCalendarEvent {
+  return {
+    id: event.id,
+    subject: event.subject ?? "",
+    startIso: `${event.start.dateTime}Z`,
+    endIso: `${event.end.dateTime}Z`,
+    isAllDay: Boolean(event.isAllDay),
+    isCancelled: Boolean(event.isCancelled),
+    isOrganizer: Boolean(event.isOrganizer),
+    showAs: event.showAs ?? null,
+    sensitivity: event.sensitivity ?? null,
+    type: event.type ?? null,
+    seriesMasterId: event.seriesMasterId ?? null,
+    originalStartIso: event.originalStart ?? null,
+    isOnlineMeeting: Boolean(event.isOnlineMeeting),
+    joinWebUrl: event.onlineMeeting?.joinUrl ?? null,
+    onlineMeetingProvider: event.onlineMeetingProvider ?? null,
+    responseStatus: event.responseStatus?.response ?? null,
+    attendees: (event.attendees ?? []).map((attendee) => ({
+      name: attendee.emailAddress?.name ?? null,
+      email: attendee.emailAddress?.address ?? null,
+      type: attendee.type ?? null,
+      response: attendee.status?.response ?? null,
+    })),
+  };
 }
 
 export interface BuildMeetingSignalsInput {

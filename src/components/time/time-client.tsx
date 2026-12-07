@@ -503,19 +503,23 @@ export function TimeClient() {
   );
 
   const handleCreateFromSuggestionSubmit = useCallback(
-    async (data: {
-      projectId: string;
-      description: string;
-      date: string;
-      duration: number;
-      billable: boolean;
-      azureWorkItemId?: number;
-      azureWorkItemTitle?: string;
-      startTime?: string;
-      endTime?: string;
-    }) => {
+    async (
+      data: {
+        projectId: string;
+        description: string;
+        date: string;
+        duration: number;
+        billable: boolean;
+        azureWorkItemId?: number;
+        azureWorkItemTitle?: string;
+        startTime?: string;
+        endTime?: string;
+      },
+      pickedActivity?: boolean,
+    ) => {
       try {
-        const suggestion = pendingSuggestionSubmission?.suggestion;
+        const submission = pickedActivity ? null : pendingSuggestionSubmission;
+        const suggestion = submission?.suggestion;
         const isCall = (suggestion?.sourceBreakdown.calls ?? 0) > 0;
         if (isCall && suggestion?.fingerprint.startsWith("teams_call:")) {
           const result = await applyCallSuggestion(
@@ -536,33 +540,23 @@ export function TimeClient() {
           await createEntry(data);
         }
 
-        if (pendingSuggestionSubmission) {
+        if (submission) {
           if (!isCall)
-            await sendFeedback(
-              pendingSuggestionSubmission.suggestion,
-              pendingSuggestionSubmission.action,
-            );
+            await sendFeedback(submission.suggestion, submission.action);
 
-          if (pendingSuggestionSubmission.hideSuggestionOnSuccess) {
+          if (submission.hideSuggestionOnSuccess) {
             setIgnoredSuggestionFingerprints((current) => {
-              if (
-                current.includes(
-                  pendingSuggestionSubmission.suggestion.fingerprint,
-                )
-              ) {
+              if (current.includes(submission.suggestion.fingerprint)) {
                 return current;
               }
 
-              return [
-                ...current,
-                pendingSuggestionSubmission.suggestion.fingerprint,
-              ];
+              return [...current, submission.suggestion.fingerprint];
             });
           }
 
-          if (pendingSuggestionSubmission.commitKey) {
+          if (submission.commitKey) {
             setAppliedSuggestionCommitKeys((current) => {
-              const commitKey = pendingSuggestionSubmission.commitKey;
+              const commitKey = submission.commitKey;
               if (!commitKey) return current;
 
               const [fingerprint, commitId] = commitKey.split(":::");

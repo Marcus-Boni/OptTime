@@ -10,6 +10,7 @@ export function describeTeamCall(call: TeamCallSignal): string {
     minute: "2-digit",
     hourCycle: "h23",
   }).format(new Date(call.startIso));
+  if (call.isChannelMeeting) return `Reunião em canal do Teams (${time})`;
   const name =
     call.callType === "groupCall" ? "em grupo" : call.otherParticipantName;
   return `Chamada Teams: ${name.replace(/\s+/g, " ").trim().slice(0, 120)} (${time})`;
@@ -38,8 +39,11 @@ export function buildDayCallSignals(input: {
   endIso: string;
   calendar: Array<{ startIso: string; endIso: string }>;
   existingDescriptions: string[];
+  existingIntervals?: Array<{ startTime: Date | null; endTime: Date | null }>;
   acceptedCallIds?: ReadonlySet<string>;
   keepLogged?: boolean;
+  /** Timeline observations remain visible when another event overlaps. */
+  preserveOverlaps?: boolean;
 }): TeamCallSignal[] {
   const start = Date.parse(input.startIso);
   const end = Date.parse(input.endIso);
@@ -55,6 +59,13 @@ export function buildDayCallSignals(input: {
   const descriptions = new Set(
     input.existingDescriptions.map((value) =>
       value.trim().toLowerCase().replace(/\s+/g, " "),
+    ),
+  );
+  const loggedIntervals = new Set(
+    input.existingIntervals?.flatMap(({ startTime, endTime }) =>
+      startTime && endTime
+        ? [`${startTime.getTime()}:${endTime.getTime()}`]
+        : [],
     ),
   );
   const seen = new Set<string>();
@@ -78,7 +89,9 @@ export function buildDayCallSignals(input: {
       (sum, interval) => sum + interval.end - interval.start,
       0,
     );
-    for (const blocker of occupied) intervals = subtract(intervals, blocker);
+    if (!input.preserveOverlaps) {
+      for (const blocker of occupied) intervals = subtract(intervals, blocker);
+    }
     // Also defend against overlapping intervals in an upstream record.
     const unique: Interval[] = [];
     for (const interval of intervals) {
@@ -92,7 +105,7 @@ export function buildDayCallSignals(input: {
       0,
     );
     if (totalMs < 60_000) continue;
-    occupied.push(...unique);
+    if (!input.preserveOverlaps) occupied.push(...unique);
     const signal: TeamCallSignal = {
       ...call,
       id: `${call.id}:${input.date}`,
@@ -107,9 +120,20 @@ export function buildDayCallSignals(input: {
       wasClipped: totalMs < originalMs,
     };
     signal.description = describeTeamCall(signal);
+    const legacyDescription = call.isChannelMeeting
+      ? describeTeamCall({
+          ...signal,
+          isChannelMeeting: false,
+          description: undefined,
+        })
+      : signal.description;
     signal.alreadyLogged =
       Boolean(input.acceptedCallIds?.has(signal.id)) ||
-      descriptions.has(signal.description.toLowerCase());
+      descriptions.has(signal.description.toLowerCase()) ||
+      descriptions.has(legacyDescription.toLowerCase()) ||
+      loggedIntervals.has(
+        `${unique[0].start}:${unique[unique.length - 1].end}`,
+      );
     if (input.keepLogged || !signal.alreadyLogged) result.push(signal);
   }
   return result;

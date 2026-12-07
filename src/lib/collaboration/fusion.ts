@@ -26,7 +26,7 @@ export interface FuseMeetingsAndCallsResult {
 }
 
 /**
- * Extracts the canonical meeting thread ID from a Teams join URL.
+ * Extracts the occurrence key from a Teams join URL.
  * Example:
  * https://teams.microsoft.com/l/meetup-join/19%3ameeting_NzY4...%40thread.v2/0?context=...
  * -> 19:meeting_nzy4...@thread.v2
@@ -36,31 +36,34 @@ export function extractTeamsMeetingKey(
 ): string | null {
   if (!url) return null;
   try {
-    const raw = url.trim();
-    const match = raw.match(/\/l\/meetup-join\/([^/?#]+)/i);
-    if (match?.[1]) {
-      try {
-        return decodeURIComponent(match[1]).toLowerCase();
-      } catch {
-        return match[1].toLowerCase();
-      }
-    }
-    const parsed = new URL(raw);
+    const parsed = new URL(url.trim());
     const decodedPath = decodeURIComponent(parsed.pathname)
       .toLowerCase()
       .replace(/\/+$/, "");
+    const match = decodedPath.match(
+      /^\/l\/meetup-join\/([^/]+)(?:\/([^/]+))?$/,
+    );
+    if (match) {
+      const [, thread, occurrence] = match;
+      if (occurrence && occurrence !== "0") return `${thread}/${occurrence}`;
+      // A channel thread alone cannot resolve a particular occurrence.
+      return thread.endsWith("@thread.tacv2") ? null : thread;
+    }
     return `${parsed.host.toLowerCase()}${decodedPath}`;
   } catch {
-    const clean = url.trim().toLowerCase();
-    const match = clean.match(/\/l\/meetup-join\/([^/?#]+)/i);
-    if (match?.[1]) {
-      try {
-        return decodeURIComponent(match[1]).toLowerCase();
-      } catch {
-        return match[1].toLowerCase();
-      }
-    }
-    return clean;
+    return null;
+  }
+}
+
+export function isTeamsChannelMeeting(url: string | null | undefined): boolean {
+  if (!url) return false;
+  try {
+    const { pathname } = new URL(url);
+    return /^\/l\/meetup-join\/[^/]+@thread\.tacv2(?:\/|$)/i.test(
+      decodeURIComponent(pathname),
+    );
+  } catch {
+    return false;
   }
 }
 
@@ -119,18 +122,12 @@ function evaluateMatch(
   call: TeamCallSignal,
   meeting: MeetingSignal,
 ): { isMatch: boolean; score: number } {
-  // 1. Exact joinWebUrl match (highest confidence)
-  const callKey = extractTeamsMeetingKey(call.joinWebUrl);
-  const meetingKey = extractTeamsMeetingKey(meeting.joinWebUrl);
-  if (callKey && meetingKey && callKey === meetingKey) {
-    return { isMatch: true, score: 10_000 };
-  }
-
-  // 2. Temporal overlap match
-  const callStart = Date.parse(call.startIso);
-  const callEnd = Date.parse(call.endIso);
-  const meetingStart = Date.parse(meeting.startIso);
-  const meetingEnd = Date.parse(meeting.endIso);
+  const callStart = Date.parse(call.occurrenceStartIso ?? call.startIso);
+  const callEnd = Date.parse(call.occurrenceEndIso ?? call.endIso);
+  const meetingStart = Date.parse(
+    meeting.scheduledStartIso ?? meeting.startIso,
+  );
+  const meetingEnd = Date.parse(meeting.scheduledEndIso ?? meeting.endIso);
 
   if (
     !Number.isFinite(callStart) ||
@@ -141,11 +138,31 @@ function evaluateMatch(
     return { isMatch: false, score: 0 };
   }
 
-  const overlapStart = Math.max(callStart, meetingStart);
-  const overlapEnd = Math.min(callEnd, meetingEnd);
-  const overlapMs = Math.max(0, overlapEnd - overlapStart);
-  const overlapMinutes = Math.floor(overlapMs / 60_000);
+  const overlapMs =
+    Math.min(callEnd, meetingEnd) - Math.max(callStart, meetingStart);
+  if (overlapMs <= 0) return { isMatch: false, score: 0 };
+
+  const callKey = extractTeamsMeetingKey(call.joinWebUrl);
+  const meetingKey = extractTeamsMeetingKey(meeting.joinWebUrl);
   const startDiffMs = Math.abs(callStart - meetingStart);
+  if (callKey && meetingKey) {
+    if (callKey !== meetingKey) return { isMatch: false, score: 0 };
+    const overlapRatio = overlapMs / (callEnd - callStart);
+    const proximity = Math.max(0, 1 - startDiffMs / (60 * 60_000));
+    return {
+      isMatch: true,
+      score: 1_000_000 + overlapRatio * 1000 + proximity,
+    };
+  }
+  if (
+    call.isChannelMeeting ||
+    isTeamsChannelMeeting(call.joinWebUrl) ||
+    isTeamsChannelMeeting(meeting.joinWebUrl)
+  ) {
+    return { isMatch: false, score: 0 };
+  }
+
+  const overlapMinutes = Math.floor(overlapMs / 60_000);
   const meetingDurationMs = meetingEnd - meetingStart;
 
   // Start times must be reasonably close (within 20 minutes)
@@ -209,15 +226,7 @@ export function fuseMeetingsAndCalls(
   input: FuseMeetingsAndCallsInput,
 ): FuseMeetingsAndCallsResult {
   const fusedCallIds = new Set<string>();
-  const meetingMatches = new Map<
-    string,
-    { meeting: MeetingSignal; calls: TeamCallSignal[] }
-  >();
-
-  // Initialize map with clone of meetings
-  for (const meeting of input.meetings) {
-    meetingMatches.set(meeting.id, { meeting: { ...meeting }, calls: [] });
-  }
+  const meetingMatches = new Map<string, TeamCallSignal[]>();
 
   const remainingCalls: TeamCallSignal[] = [];
 
@@ -231,12 +240,16 @@ export function fuseMeetingsAndCalls(
       if (match.isMatch && match.score > bestScore) {
         bestScore = match.score;
         bestMeetingId = meeting.id;
+      } else if (match.isMatch && match.score === bestScore) {
+        bestMeetingId = null;
       }
     }
 
     if (bestMeetingId) {
       fusedCallIds.add(call.id);
-      meetingMatches.get(bestMeetingId)?.calls.push(call);
+      const matches = meetingMatches.get(bestMeetingId) ?? [];
+      matches.push(call);
+      meetingMatches.set(bestMeetingId, matches);
     } else {
       remainingCalls.push(call);
     }
@@ -246,8 +259,7 @@ export function fuseMeetingsAndCalls(
   const resultMeetings: MeetingSignal[] = [];
 
   for (const meeting of input.meetings) {
-    const entry = meetingMatches.get(meeting.id);
-    const matchedCalls = entry?.calls ?? [];
+    const matchedCalls = meetingMatches.get(meeting.id) ?? [];
 
     if (matchedCalls.length === 0) {
       resultMeetings.push(meeting);
@@ -271,6 +283,14 @@ export function fuseMeetingsAndCalls(
     });
 
     const merged = mergeIntervalsMs(allIntervalsMs);
+    if (merged.length === 0) {
+      for (const call of matchedCalls) {
+        fusedCallIds.delete(call.id);
+        remainingCalls.push(call);
+      }
+      resultMeetings.push(meeting);
+      continue;
+    }
     const totalMeasuredMs = merged.reduce(
       (sum, int) => sum + (int.end - int.start),
       0,
@@ -291,6 +311,12 @@ export function fuseMeetingsAndCalls(
       minutes: measuredMinutes,
       scheduledMinutes,
       measuredMinutes,
+      measuredIntervals: merged.map(({ start, end }) => ({
+        startIso: new Date(start).toISOString(),
+        endIso: new Date(end).toISOString(),
+      })),
+      scheduledStartIso: meeting.scheduledStartIso ?? meeting.startIso,
+      scheduledEndIso: meeting.scheduledEndIso ?? meeting.endIso,
       startIso: new Date(earliestStart).toISOString(),
       endIso: new Date(latestEnd).toISOString(),
       confidence: "high",

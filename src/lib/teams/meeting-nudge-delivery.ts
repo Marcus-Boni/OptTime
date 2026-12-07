@@ -34,7 +34,7 @@ export const MIN_MEETING_MINUTES = 10;
 
 /** The meeting facts a card needs, from the calendar or a watch row. */
 export interface NudgeMeeting {
-  /** Calendar event id — the ledger key shared by both triggers. */
+  /** Calendar event id or standalone call fingerprint. */
   id: string;
   title: string;
   subject: string;
@@ -45,6 +45,8 @@ export interface NudgeMeeting {
   minutes: number;
   /** Time the person actually spent in the call, when known. */
   measuredMinutes?: number | null;
+  measuredIntervals?: Array<{ startIso: string; endIso: string }>;
+  isStandaloneCall?: boolean;
 }
 
 export interface NudgeCandidate {
@@ -75,12 +77,13 @@ function clock(iso: string): string {
 
 /** "Daily Shopping Vix · 09:00–09:30 · você ficou 27min na chamada" */
 export function meetingLabel(meeting: NudgeMeeting): string {
-  const parts = [
-    meeting.title,
-    `${clock(meeting.startIso)}–${clock(meeting.endIso)}`,
-  ];
+  const start = meeting.measuredIntervals?.[0]?.startIso ?? meeting.startIso;
+  const end = meeting.measuredIntervals?.at(-1)?.endIso ?? meeting.endIso;
+  const parts = [meeting.title, `${clock(start)}–${clock(end)}`];
   if (meeting.measuredMinutes && meeting.measuredMinutes > 0) {
     parts.push(`você ficou ${meeting.measuredMinutes}min na chamada`);
+  } else {
+    parts.push(`duração prevista no convite: ${meeting.minutes}min`);
   }
   return parts.join(" · ");
 }
@@ -151,10 +154,12 @@ export async function deliverMeetingNudge(
     input.context ?? (await loadBotUserContext(buildTeamsPrincipal(candidate)));
 
   // Same rule as the reconstructor: no project without unique evidence.
-  const project = matchProjectBySubject(
-    meeting.subject || meeting.title,
-    context.parse.projects,
-  );
+  const project = meeting.isStandaloneCall
+    ? null
+    : matchProjectBySubject(
+        meeting.subject || meeting.title,
+        context.parse.projects,
+      );
   const draft: TimeDraft = {
     durationMinutes: nudgeMinutes(meeting),
     date,

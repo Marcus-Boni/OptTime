@@ -29,9 +29,12 @@ async function main(): Promise<void> {
   const { verifyInboundRequest } = await import("@/lib/teams/bot/auth");
   const { isTrustedServiceUrl } = await import("@/lib/teams/bot/connector");
   const { readInputs } = await import("@/lib/teams/bot/actions");
-  const { selectMeetingsToNudge, nudgeMinutes } = await import(
-    "@/lib/teams/meeting-nudges"
-  );
+  const {
+    channelCallsToNudge,
+    meetingLabel,
+    selectMeetingsToNudge,
+    nudgeMinutes,
+  } = await import("@/lib/teams/meeting-nudges");
   const { matchProjectBySubject } = await import(
     "@/lib/time-assistant/reconstruct"
   );
@@ -462,7 +465,7 @@ async function main(): Promise<void> {
       confidence: "high",
       evidence: "",
       ...overrides,
-    }) as unknown as Parameters<typeof selectMeetingsToNudge>[0][number];
+    }) as unknown as Parameters<typeof selectMeetingsToWatch>[0][number];
 
   await check(
     "só reuniões que acabaram de terminar e ainda não foram lançadas",
@@ -491,6 +494,52 @@ async function main(): Promise<void> {
   await check("duração real da chamada vence a agendada", () => {
     assert.equal(nudgeMinutes(meeting("a", 5, { measuredMinutes: 47 })), 47);
     assert.equal(nudgeMinutes(meeting("b", 5, { measuredMinutes: null })), 30);
+  });
+
+  await check("lembrete usa presença e identifica estimativa da agenda", () => {
+    const scheduled = meeting("convite", 5);
+    assert.match(meetingLabel(scheduled), /duração prevista no convite: 30min/);
+    const startIso = minutesAgo(25);
+    const endIso = minutesAgo(5);
+    const measured = {
+      ...scheduled,
+      measuredMinutes: 20,
+      measuredIntervals: [{ startIso, endIso }],
+    };
+    assert.equal(
+      meetingLabel(measured),
+      meetingLabel({
+        ...measured,
+        startIso,
+        endIso,
+        measuredIntervals: undefined,
+      }),
+    );
+    const [channelCall] = channelCallsToNudge([
+      {
+        id: "channel-call",
+        startIso,
+        endIso,
+        minutes: 20,
+        isChannelMeeting: true,
+        callType: "groupCall",
+        otherParticipantName: "",
+        callerName: null,
+        calleeName: null,
+        mediaTypes: [],
+      },
+    ]);
+    assert.equal(channelCall.id, "teams_call:channel-call");
+    assert.deepEqual(selectMeetingsToNudge([channelCall], NOW), [channelCall]);
+    assert.deepEqual(
+      selectMeetingsToNudge(
+        [channelCall],
+        NOW,
+        new Set(),
+        new Set([channelCall.id]),
+      ),
+      [],
+    );
   });
 
   await check("projeto da reunião só com evidência única", () => {

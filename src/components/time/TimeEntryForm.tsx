@@ -23,6 +23,7 @@ import { useSpeechRecognition } from "@/hooks/use-speech-recognition";
 import type { TimeEntry } from "@/hooks/use-time-entries";
 import { useTimesheetStatus } from "@/hooks/use-timesheet-status";
 import { useUserTimePreferences } from "@/hooks/use-user-time-preferences";
+import { describeTeamCall } from "@/lib/collaboration/calls";
 import {
   DEFAULT_LOCAL_TIME_PREFERENCES,
   DEFAULT_PERSISTED_TIME_PREFERENCES,
@@ -31,7 +32,7 @@ import {
 import { getTimesheetStatusLabel } from "@/lib/timesheet-status";
 import { parseLocalDate } from "@/lib/utils";
 import { TIME_ENTRY_DESCRIPTION_MAX_LENGTH } from "@/lib/validations/time-entry.schema";
-import type { MeetingSignal } from "@/types/collaboration";
+import type { MeetingSignal, TeamCallSignal } from "@/types/collaboration";
 
 const schema = z.object({
   projectId: z.string().min(1, "Selecione um projeto"),
@@ -79,17 +80,20 @@ export interface TimeEntryFormInitialValues
 interface TimeEntryFormProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onSubmit: (data: {
-    projectId: string;
-    description: string;
-    date: string;
-    duration: number;
-    billable: boolean;
-    azureWorkItemId?: number;
-    azureWorkItemTitle?: string;
-    startTime?: string;
-    endTime?: string;
-  }) => Promise<void>;
+  onSubmit: (
+    data: {
+      projectId: string;
+      description: string;
+      date: string;
+      duration: number;
+      billable: boolean;
+      azureWorkItemId?: number;
+      azureWorkItemTitle?: string;
+      startTime?: string;
+      endTime?: string;
+    },
+    pickedActivity?: boolean,
+  ) => Promise<void>;
   initialValues?: TimeEntryFormInitialValues;
   mode?: "create" | "edit";
   allowContinue?: boolean;
@@ -145,6 +149,7 @@ export function TimeEntryForm({
   const agendaTimeRangeRef = useRef<{
     startTime: string;
     endTime: string;
+    callDate?: string;
   } | null>(null);
 
   const form = useForm<TimeEntryFormValues>({
@@ -292,7 +297,8 @@ export function TimeEntryForm({
       !open ||
       mode !== "create" ||
       initialValues?.projectId ||
-      projects.length !== 1
+      projects.length !== 1 ||
+      agendaTimeRangeRef.current?.callDate
     ) {
       return;
     }
@@ -311,6 +317,7 @@ export function TimeEntryForm({
   const handleMeetingPick = useCallback(
     (meeting: MeetingSignal) => {
       setActiveDescriptionVariant(null);
+      setWorkItem(null);
 
       // The project memory is keyed on the calendar subject, which is stable
       // across occurrences; the description uses the generated title, which is
@@ -318,11 +325,16 @@ export function TimeEntryForm({
       const normalizedSubject = meeting.subject.trim().toLowerCase();
       agendaSubjectRef.current = normalizedSubject || null;
 
-      const startTime = new Date(meeting.startIso);
-      const endTime = new Date(meeting.endIso);
+      const occurrenceStart = new Date(
+        meeting.scheduledStartIso ?? meeting.startIso,
+      );
       agendaTimeRangeRef.current = {
-        startTime: startTime.toISOString(),
-        endTime: endTime.toISOString(),
+        startTime: new Date(
+          meeting.measuredIntervals?.[0]?.startIso ?? meeting.startIso,
+        ).toISOString(),
+        endTime: new Date(
+          meeting.measuredIntervals?.at(-1)?.endIso ?? meeting.endIso,
+        ).toISOString(),
       };
 
       form.setValue("description", meeting.title, {
@@ -341,7 +353,7 @@ export function TimeEntryForm({
         shouldValidate: true,
       });
 
-      form.setValue("date", startTime, {
+      form.setValue("date", occurrenceStart, {
         shouldDirty: true,
       });
       // `minutes` is already rounded and clipped for overlapping meetings —
@@ -356,6 +368,25 @@ export function TimeEntryForm({
     [form, preferences.agendaProjectMap, projects],
   );
 
+  const handleCallPick = useCallback(
+    (call: TeamCallSignal) => {
+      setActiveDescriptionVariant(null);
+      setWorkItem(null);
+      agendaSubjectRef.current = null;
+      agendaTimeRangeRef.current = {
+        startTime: call.startIso,
+        endTime: call.endIso,
+        callDate: selectedDateStr,
+      };
+
+      const fieldOptions = { shouldDirty: true, shouldValidate: true };
+      form.setValue("description", describeTeamCall(call), fieldOptions);
+      form.setValue("duration", call.minutes, fieldOptions);
+      form.setValue("projectId", "", { shouldDirty: true });
+    },
+    [form, selectedDateStr],
+  );
+
   async function handleSubmit(values: TimeEntryFormValues): Promise<void> {
     setSubmitting(true);
     try {
@@ -363,21 +394,32 @@ export function TimeEntryForm({
       if (latestTimesheetStatus.locked) return;
 
       cancelDictation();
-      await onSubmit({
-        projectId: values.projectId,
-        description: values.description,
-        date: format(values.date, "yyyy-MM-dd"),
-        duration: values.duration,
-        billable: values.billable,
-        azureWorkItemId: workItem?.id,
-        azureWorkItemTitle: workItem?.title,
-        startTime: agendaTimeRangeRef.current?.startTime,
-        endTime: agendaTimeRangeRef.current?.endTime,
-      });
+      const date = format(values.date, "yyyy-MM-dd");
+      const pickedRange = agendaTimeRangeRef.current;
+      const matchesPickedDate =
+        !pickedRange?.callDate || pickedRange.callDate === date;
+      await onSubmit(
+        {
+          projectId: values.projectId,
+          description: values.description,
+          date,
+          duration: values.duration,
+          billable: values.billable,
+          azureWorkItemId: workItem?.id,
+          azureWorkItemTitle: workItem?.title,
+          startTime: matchesPickedDate ? pickedRange?.startTime : undefined,
+          endTime: matchesPickedDate ? pickedRange?.endTime : undefined,
+        },
+        mode === "create" && Boolean(pickedRange),
+      );
 
       if (agendaSubjectRef.current && values.projectId) {
         saveAgendaProject(agendaSubjectRef.current, values.projectId);
-      } else if (values.description && values.projectId) {
+      } else if (
+        !pickedRange?.callDate &&
+        values.description &&
+        values.projectId
+      ) {
         saveAgendaProject(values.description, values.projectId);
       }
 
@@ -437,6 +479,7 @@ export function TimeEntryForm({
       onOpenChange={setOutlookOpen}
       selectedDate={selectedDateStr}
       onSelectMeeting={handleMeetingPick}
+      onSelectCall={handleCallPick}
     />
   );
 

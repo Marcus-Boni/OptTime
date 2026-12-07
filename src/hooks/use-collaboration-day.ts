@@ -203,5 +203,7 @@ export function formatMeetingRange(meeting: MeetingSignal): string {
       minute: "2-digit",
     });
 
-  return `${format(meeting.startIso)} – ${format(meeting.endIso)}`;
+  const startIso = meeting.measuredIntervals?.[0]?.startIso ?? meeting.startIso;
+  const endIso = meeting.measuredIntervals?.at(-1)?.endIso ?? meeting.endIso;
+  return `${format(startIso)} – ${format(endIso)}`;
 }

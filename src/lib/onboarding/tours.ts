@@ -196,10 +196,10 @@ export const TOURS: readonly TourDefinition[] = [
         id: "collaboration",
         title: "O que você fez hoje",
         description:
-          "Suas reuniões do dia e chamadas do Teams já chegam prontas para revisão: agenda é estimativa do convite; chamada é participação medida. Marque o que quer lançar, escolha o projeto e confirme — é o caminho de quem trabalha em reunião, ligação e conversa, não só em código.",
+          "Revise as reuniões da agenda e o tempo de participação medido pelo Teams. Escolha o projeto e confirme o lançamento. No formulário manual, abra Reuniões e chamadas para preencher um registro com uma atividade do dia.",
         target: '[data-tour="time-collaboration"]',
         placement: "top",
-        hint: "Convites recusados, reuniões canceladas e horários sobrepostos ficam de fora sozinhos.",
+        hint: "As sugestões evitam lançar duas vezes o mesmo horário de atividade.",
       },
       {
         id: "workspace",

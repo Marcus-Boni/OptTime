@@ -19,6 +19,7 @@
  */
 
 import { getBackgroundMicrosoftToken } from "@/lib/collaboration/background-token";
+import { describeTeamCall } from "@/lib/collaboration/calls";
 import { buildCollaborationDay } from "@/lib/collaboration/service";
 import type { BotCredentials } from "@/lib/teams/bot/auth";
 import { getBotConfig } from "@/lib/teams/bot/config";
@@ -35,6 +36,7 @@ import {
   loadNudgeCandidates,
   MIN_MEETING_MINUTES,
   type NudgeCandidate,
+  type NudgeMeeting,
   nudgeMinutes,
 } from "@/lib/teams/meeting-nudge-delivery";
 import {
@@ -45,7 +47,7 @@ import {
 import { getTeamsNotificationWindow } from "@/lib/teams/notification-window";
 import { getTeamsSettings } from "@/lib/teams/settings";
 import { mapWithConcurrencyLimit } from "@/lib/time-assistant/concurrency";
-import type { MeetingSignal } from "@/types/collaboration";
+import type { MeetingSignal, TeamCallSignal } from "@/types/collaboration";
 
 export { meetingLabel, nudgeMinutes } from "@/lib/teams/meeting-nudge-delivery";
 
@@ -75,13 +77,37 @@ export interface MeetingNudgeRunResult {
   failed: number;
 }
 
+type NudgeActivity = NudgeMeeting &
+  Pick<MeetingSignal, "confidence" | "alreadyLogged">;
+
+export function channelCallsToNudge(calls: TeamCallSignal[]): NudgeActivity[] {
+  return calls.flatMap((call) => {
+    if (!call.isChannelMeeting || call.wasClipped) return [];
+    return [
+      {
+        id: `teams_call:${call.id}`,
+        title: describeTeamCall(call),
+        subject: "",
+        startIso: call.startIso,
+        endIso: call.endIso,
+        seriesId: null,
+        minutes: call.minutes,
+        measuredMinutes: call.minutes,
+        isStandaloneCall: true,
+        alreadyLogged: call.alreadyLogged ?? false,
+        confidence: "high" as const,
+      },
+    ];
+  });
+}
+
 /** Meetings worth a nudge right now. Pure — unit tested. */
-export function selectMeetingsToNudge(
-  meetings: MeetingSignal[],
+export function selectMeetingsToNudge<T extends NudgeActivity>(
+  meetings: T[],
   nowMs: number,
   mutedSeries: Set<string> = new Set(),
   deferred: Set<string> = new Set(),
-): MeetingSignal[] {
+): T[] {
   return meetings
     .filter((meeting) => {
       const end = Date.parse(meeting.endIso);
@@ -212,7 +238,7 @@ async function nudgeOne(
     loadProcessedMeetingIds(candidate.id, run.today),
   ]);
   const meetings = selectMeetingsToNudge(
-    day.meetings,
+    [...day.meetings, ...channelCallsToNudge(day.calls ?? [])],
     run.now.getTime(),
     mutedSeries,
     new Set([...deferred, ...processed]),

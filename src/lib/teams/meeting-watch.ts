@@ -240,8 +240,8 @@ export function selectMeetingsToWatch(
   return meetings.filter((meeting) => {
     if (!meeting.isOnline || !meeting.joinWebUrl) return false;
     if (meeting.alreadyLogged || meeting.confidence === "low") return false;
-    const start = Date.parse(meeting.startIso);
-    const end = Date.parse(meeting.endIso);
+    const start = Date.parse(meeting.scheduledStartIso ?? meeting.startIso);
+    const end = Date.parse(meeting.scheduledEndIso ?? meeting.endIso);
     return start - nowMs <= SUBSCRIBE_AHEAD_MS && end > nowMs;
   });
 }
@@ -264,6 +264,8 @@ export async function syncMeetingWatches(
   try {
     for (const meeting of toWatch) {
       const joinWebUrl = meeting.joinWebUrl as string;
+      const startIso = meeting.scheduledStartIso ?? meeting.startIso;
+      const endIso = meeting.scheduledEndIso ?? meeting.endIso;
       await db
         .insert(teamsMeetingWatch)
         .values({
@@ -275,20 +277,20 @@ export async function syncMeetingWatches(
           title: meeting.title,
           subject: meeting.subject,
           seriesId: meeting.seriesId,
-          startIso: meeting.startIso,
-          endIso: meeting.endIso,
+          startIso,
+          endIso,
         })
         .onConflictDoUpdate({
           target: [teamsMeetingWatch.userId, teamsMeetingWatch.eventId],
           // A rescheduled meeting keeps its watch, with the new times.
           set: {
             title: meeting.title,
-            startIso: meeting.startIso,
-            endIso: meeting.endIso,
+            startIso,
+            endIso,
           },
         });
 
-      await ensureSubscription(joinWebUrl, meeting.endIso, now);
+      await ensureSubscription(joinWebUrl, endIso, now);
     }
     await writeHealth("ok", null);
   } catch (error: unknown) {
@@ -491,6 +493,7 @@ export async function applyMeetingCallEvent(
   deliver: (
     watch: WatchRow,
     presenceMs: number,
+    leftAt: Date,
   ) => Promise<boolean> = nudgeFromWatch,
 ): Promise<{ nudged: string[] }> {
   const watches = await db
@@ -560,7 +563,7 @@ export async function applyMeetingCallEvent(
       .update(teamsMeetingWatch)
       .set({ status: "nudged", joinedAt: null, presenceMs })
       .where(eq(teamsMeetingWatch.id, watch.id));
-    if (await deliver(watch, presenceMs)) nudged.push(watch.userId);
+    if (await deliver(watch, presenceMs, at)) nudged.push(watch.userId);
   }
   return { nudged };
 }
@@ -568,7 +571,9 @@ export async function applyMeetingCallEvent(
 async function nudgeFromWatch(
   watch: WatchRow,
   presenceMs: number,
+  leftAt: Date,
 ): Promise<boolean> {
+  const measuredMinutes = Math.max(1, Math.floor(presenceMs / 60_000));
   const [settings, botConfig, candidates] = await Promise.all([
     getTeamsSettings(),
     getBotConfig(),
@@ -602,14 +607,23 @@ async function nudgeFromWatch(
       endIso: watch.endIso,
       seriesId: watch.seriesId,
       minutes: scheduledMinutes,
-      measuredMinutes: Math.max(1, Math.round(presenceMs / 60_000)),
+      measuredMinutes,
+      measuredIntervals:
+        watch.joinedAt && watch.presenceMs === 0
+          ? [
+              {
+                startIso: watch.joinedAt.toISOString(),
+                endIso: leftAt.toISOString(),
+              },
+            ]
+          : undefined,
     },
   });
 
   console.info("[teams_meeting_nudge_instant]", {
     userId: watch.userId,
     outcome,
-    presenceMinutes: Math.round(presenceMs / 60_000),
+    presenceMinutes: measuredMinutes,
   });
   return outcome === "sent";
 }

@@ -13,7 +13,10 @@ import { and, eq, gte, isNull, lte } from "drizzle-orm";
 import { allowedEmailDomain } from "@/lib/auth";
 import { fetchPortraitRange } from "@/lib/collaboration/analytics";
 import { getAcceptedCallIds } from "@/lib/collaboration/call-feedback";
-import { fetchTeamCallRecords } from "@/lib/collaboration/call-records";
+import {
+  fetchTeamCallRecords,
+  scopeCallRecordsToDay,
+} from "@/lib/collaboration/call-records";
 import { buildDayCallSignals } from "@/lib/collaboration/calls";
 import { fuseMeetingsAndCalls } from "@/lib/collaboration/fusion";
 import {
@@ -25,6 +28,7 @@ import {
 import {
   buildMeetingSignals,
   type RawCalendarEvent,
+  toRawCalendarEvent,
 } from "@/lib/collaboration/meetings";
 import {
   buildCollaborators,
@@ -72,32 +76,6 @@ const DEFAULT_WEEKLY_CAPACITY_HOURS = 40;
 /** A packed month of a lead still fits inside eight pages of 100 events. */
 const CALENDAR_PAGES_FOR_RANGE = 8;
 
-function toRawCalendarEvent(event: OutlookEvent): RawCalendarEvent {
-  return {
-    id: event.id,
-    subject: event.subject ?? "",
-    startIso: `${event.start.dateTime}Z`,
-    endIso: `${event.end.dateTime}Z`,
-    isAllDay: Boolean(event.isAllDay),
-    isCancelled: Boolean(event.isCancelled),
-    isOrganizer: Boolean(event.isOrganizer),
-    showAs: event.showAs ?? null,
-    sensitivity: event.sensitivity ?? null,
-    type: event.type ?? null,
-    seriesMasterId: event.seriesMasterId ?? null,
-    originalStartIso: event.originalStart ?? null,
-    isOnlineMeeting: Boolean(event.isOnlineMeeting),
-    onlineMeetingProvider: event.onlineMeetingProvider ?? null,
-    responseStatus: event.responseStatus?.response ?? null,
-    attendees: (event.attendees ?? []).map((attendee) => ({
-      name: attendee.emailAddress?.name ?? null,
-      email: attendee.emailAddress?.address ?? null,
-      type: attendee.type ?? null,
-      response: attendee.status?.response ?? null,
-    })),
-  };
-}
-
 export interface BuildCollaborationPeriodInput {
   /** Request headers carrying the session cookie — the interactive path. */
   headers?: Headers;
@@ -136,6 +114,8 @@ export async function buildCollaborationPeriod({
         duration: timeEntry.duration,
         billable: timeEntry.billable,
         description: timeEntry.description,
+        startTime: timeEntry.startTime,
+        endTime: timeEntry.endTime,
         projectId: timeEntry.projectId,
         projectName: project.name,
         projectColor: project.color,
@@ -302,10 +282,14 @@ export async function buildCollaborationPeriod({
         keepLogged: true,
       });
 
+    const dayWindow = buildMicrosoftMemoryDayWindow(
+      date,
+      personalTimeZone ?? undefined,
+    );
     const { meetings: fusedDayMeetings, remainingCalls: dayRemainingCalls } =
       fuseMeetingsAndCalls({
         meetings: dayMeetings,
-        calls: callRecordsResult.calls,
+        calls: scopeCallRecordsToDay(callRecordsResult.calls, dayWindow),
       });
 
     meetings.push(...fusedDayMeetings);
@@ -325,11 +309,11 @@ export async function buildCollaborationPeriod({
 
     const callSlice = portrait?.slices.find((slice) => slice.kind === "call");
     const vivaCallMinutes = callSlice ? callSlice.minutes : 0;
-    const dayCallRecords = buildDayCallSignals({
+    const dayCallInput: Parameters<typeof buildDayCallSignals>[0] = {
       calls: dayRemainingCalls,
       acceptedCallIds,
       date,
-      ...buildMicrosoftMemoryDayWindow(date, personalTimeZone ?? undefined),
+      ...dayWindow,
       calendar: [
         ...fusedDayMeetings.map((m) => ({
           startIso: m.startIso,
@@ -346,9 +330,13 @@ export async function buildCollaborationPeriod({
           ),
       ],
       existingDescriptions: dayEntries.map((entry) => entry.description),
+      existingIntervals: dayEntries,
       keepLogged: true,
-    });
-    calls.push(...dayCallRecords);
+    };
+    const dayCallRecords = buildDayCallSignals(dayCallInput);
+    calls.push(
+      ...buildDayCallSignals({ ...dayCallInput, preserveOverlaps: true }),
+    );
     const callRecordsMinutes = dayCallRecords.reduce(
       (sum, c) => sum + c.minutes,
       0,
