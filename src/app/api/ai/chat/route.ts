@@ -7,6 +7,7 @@ import { checkRateLimit } from "@/lib/ai/rate-limit";
 import type { AgentEvent, AgentUserContext } from "@/lib/ai/types";
 import { db } from "@/lib/db";
 import { user } from "@/lib/db/schema";
+import { getMicrosoftAccessToken } from "@/lib/microsoft-token";
 import { chatRequestSchema } from "@/lib/validations/ai.schema";
 
 /** Streaming keeps the request alive well past the default serverless budget. */
@@ -87,6 +88,20 @@ export async function POST(req: Request): Promise<Response> {
       timeZone,
       today: resolveTodayInTimeZone(timeZone),
       activePath: context?.activePath,
+      selectedDate: context?.selectedDate,
+    };
+
+    // Lazily acquire & memoize the Microsoft Graph token only when a tool needs
+    // calendar/Teams/M365 signals, keeping normal chat turns free of overhead.
+    let microsoftTokenPromise: Promise<string | null> | null = null;
+    const loadMicrosoftToken = (): Promise<string | null> => {
+      if (!microsoftTokenPromise) {
+        microsoftTokenPromise = getMicrosoftAccessToken(
+          req.headers,
+          session.user.id,
+        ).catch(() => null);
+      }
+      return microsoftTokenPromise;
     };
 
     const encoder = new TextEncoder();
@@ -106,6 +121,7 @@ export async function POST(req: Request): Promise<Response> {
             actor,
             settings: operatorSettings,
             signal: abortController.signal,
+            getMicrosoftAccessToken: loadMicrosoftToken,
           })) {
             controller.enqueue(encoder.encode(encodeEvent(event)));
           }

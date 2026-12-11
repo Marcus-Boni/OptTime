@@ -73,12 +73,19 @@ export const NAVIGATION_TARGETS: Record<string, NavigationTargetMeta> = {
     description: "Colaboradores, papéis, capacidade e desempenho.",
     roles: ["manager", "admin"],
   },
+  fill_day: {
+    id: "fill_day",
+    path: "/dashboard/time?reconstruct=1",
+    label: "Abrir Preencher meu dia",
+    description:
+      "Abre o Registro de Horas com o painel de sugestões inteligentes e preenchimento do dia por IA (agenda, Teams, Azure DevOps e padrões).",
+  },
   suggestions: {
     id: "suggestions",
     path: "/dashboard/suggestions",
-    label: "Abrir Sugestões",
+    label: "Abrir Sugestões de Melhoria",
     description:
-      "Apontamentos sugeridos pela IA a partir da atividade no Azure DevOps.",
+      "Mural de ideias e feedback para sugerir melhorias no produto. NÃO é a tela de sugestões inteligentes de apontamento de horas.",
   },
   releases: {
     id: "releases",

@@ -110,6 +110,13 @@ const SLASH_COMMANDS: SlashCommand[] = [
     group: "Registrar",
   },
   {
+    command: "/sugestoes",
+    description: "Organizar e cadastrar sugestões inteligentes do dia",
+    prompt:
+      "Pegue todas as minhas sugestões inteligentes do dia e organize para eu cadastrar até completar a meta",
+    group: "Registrar",
+  },
+  {
     command: "/timer",
     description: "Status do cronômetro",
     prompt: "Qual o status do meu timer?",

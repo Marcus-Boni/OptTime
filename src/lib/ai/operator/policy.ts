@@ -30,6 +30,16 @@ export const OPERATOR_ACTIONS: Record<OperatorActionKind, OperatorActionMeta> =
       reversible: true,
       outward: false,
     },
+    apply_day_plan: {
+      kind: "apply_day_plan",
+      category: "data",
+      label: "Aplicar sugestões do dia",
+      description:
+        "Registra em lote os apontamentos organizados das sugestões inteligentes de um dia.",
+      risk: "medium",
+      reversible: true,
+      outward: false,
+    },
     update_time_entry: {
       kind: "update_time_entry",
       category: "data",

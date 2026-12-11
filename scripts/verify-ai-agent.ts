@@ -118,6 +118,7 @@ function makeHarness(rounds: Round[]): {
   const registry = loadModule<RegistryModule>("src/lib/ai/tools/registry.ts", {
     "./read-tools": { READ_TOOLS: [] },
     "./write-tools": { WRITE_TOOLS: [] },
+    "./smart-suggestions-tools": { SMART_SUGGESTIONS_TOOLS: [] },
     "./operator-tools": {
       OPERATOR_TOOLS: [
         tool("open_projects", undefined, "navigate"),
@@ -371,6 +372,9 @@ async function verifyRoute(): Promise<void> {
         },
       },
       "@/lib/db/schema": { user: { id: "synthetic-id-column" } },
+      "@/lib/microsoft-token": {
+        getMicrosoftAccessToken: async (): Promise<null> => null,
+      },
       "@/lib/validations/ai.schema": validation,
     },
   );

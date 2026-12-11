@@ -10,6 +10,10 @@ import {
   listProjectsTool,
   listTimeEntriesTool,
 } from "@/lib/ai/tools/read-tools";
+import {
+  getSmartSuggestionsTool,
+  prepareDayPlanTool,
+} from "@/lib/ai/tools/smart-suggestions-tools";
 import type { ToolContext } from "@/lib/ai/tools/types";
 import {
   navigateToTool,
@@ -44,7 +48,14 @@ const NAVIGATION_HINTS: Array<{ target: string; pattern: RegExp }> = [
   { target: "people", pattern: /pessoas|colaboradores/i },
   { target: "project_scopes", pattern: /escopos?/i },
   { target: "projects", pattern: /projetos?/i },
-  { target: "suggestions", pattern: /sugest/i },
+  {
+    target: "fill_day",
+    pattern: /sugest[õo]es?\s+inteligentes?|preencher\s+(?:o\s+|meu\s+)?dia/i,
+  },
+  {
+    target: "suggestions",
+    pattern: /sugest[õo]es?\s+de\s+melhoria|ideias?|feedback/i,
+  },
   { target: "releases", pattern: /novidades|releases|vers[õo]es/i },
   { target: "profile", pattern: /perfil|minha conta/i },
   { target: "settings", pattern: /configura[çc]|prefer[êe]ncias|ajustes/i },
@@ -87,6 +98,50 @@ export async function runFallbackAssistant(
   snapshot: AssistantSnapshot,
 ): Promise<FallbackResult> {
   const text = message.toLowerCase();
+
+  // 0. Smart suggestions / fill day — direct deterministic engine even offline.
+  if (
+    /(sugest[õo]es?\s+inteligentes?|preencher\s+(?:o\s+|meu\s+)?dia|organizar\s+(?:as\s+)?sugest[õo]es?)/.test(
+      text,
+    ) &&
+    !NAVIGATION_PATTERN.test(text)
+  ) {
+    const wantsApply =
+      /(cadastr|lan[çc]|registr|preench|aplic|salva|organiz)/.test(text);
+    const projectHint = findMentionedProject(text, snapshot.topProjects);
+    const targetMinutes = parseDurationText(message) ?? undefined;
+    const weekdayMatch = message.match(
+      /\b(hoje|ontem|anteontem|(?:segunda|ter[çc]a|quarta|quinta|sexta|s[áa]bado|domingo)(?:-?feira)?(?:\s+passad[ao])?|\d{1,2}\/\d{1,2}(?:\/\d{2,4})?|\d{4}-\d{2}-\d{2})\b/i,
+    );
+
+    if (wantsApply) {
+      const result = await prepareDayPlanTool.execute(
+        {
+          date: weekdayMatch?.[1],
+          project: projectHint?.id,
+          targetMinutes,
+        },
+        ctx,
+      );
+      return {
+        toolName: prepareDayPlanTool.name,
+        text: `${result.label}. Revise os itens no cartão abaixo e confirme para registrar.`,
+      };
+    }
+
+    const result = await getSmartSuggestionsTool.execute(
+      {
+        date: weekdayMatch?.[1],
+        project: projectHint?.id,
+        targetMinutes,
+      },
+      ctx,
+    );
+    return {
+      toolName: getSmartSuggestionsTool.name,
+      text: `${result.label}. Peça para preparar o plano quando quiser cadastrar.`,
+    };
+  }
 
   // 1. Time logging intent — the highest-value path.
   if (TIME_LOG_PATTERN.test(text) && DURATION_PATTERN.test(text)) {

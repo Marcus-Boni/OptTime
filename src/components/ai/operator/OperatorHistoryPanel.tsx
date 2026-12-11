@@ -200,6 +200,7 @@ export function OperatorHistoryPanel({
       const payload = (await res.json().catch(() => null)) as {
         error?: string;
         restored?: boolean;
+        removedCount?: number;
       } | null;
 
       if (!res.ok) {
@@ -209,7 +210,9 @@ export function OperatorHistoryPanel({
       toast.success(
         payload?.restored
           ? "Lançamento restaurado."
-          : "Ação desfeita — lançamento removido.",
+          : payload?.removedCount && payload.removedCount > 1
+            ? `Ação desfeita — ${payload.removedCount} lançamentos removidos.`
+            : "Ação desfeita — lançamento removido.",
       );
 
       dispatchTimeEntriesUpdated();

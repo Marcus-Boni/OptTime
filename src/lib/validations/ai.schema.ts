@@ -65,6 +65,10 @@ export const chatRequestSchema = z
       .object({
         activePath: z.string().max(200).optional(),
         timeZone: z.string().max(60).optional(),
+        selectedDate: z
+          .string()
+          .regex(/^\d{4}-\d{2}-\d{2}$/)
+          .optional(),
       })
       .optional(),
   })

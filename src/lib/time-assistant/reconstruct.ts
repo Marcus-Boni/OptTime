@@ -122,6 +122,16 @@ export interface BuildDayPlanInput {
   defaultBillable: boolean;
   warnings: string[];
   sources: DayPlan["sources"];
+  /**
+   * When false, skips the synthetic weekday-pattern filler block so only
+   * concrete evidence signals remain. Defaults to true.
+   */
+  includePatternFill?: boolean;
+  /**
+   * Optional preferred project used for the pattern-completion block when the
+   * user explicitly chose a target project for the day.
+   */
+  preferredProjectId?: string;
 }
 
 const MIN_ITEM_MINUTES = 15;
@@ -284,6 +294,8 @@ export function buildDeterministicDayPlan(input: BuildDayPlanInput): DayPlan {
     defaultBillable,
     warnings,
     sources,
+    includePatternFill = true,
+    preferredProjectId,
   } = input;
 
   const gapMinutes = Math.max(0, targetMinutes - existingMinutes);
@@ -684,11 +696,18 @@ export function buildDeterministicDayPlan(input: BuildDayPlanInput): DayPlan {
   const committed = items.reduce((sum, item) => sum + item.minutes, 0);
   const remainder = gapMinutes - committed;
 
-  if (remainder >= 30) {
-    const pattern = patterns[0];
-    const project = pattern
-      ? projects.find((item) => item.id === pattern.projectId)
-      : defaultProject;
+  if (includePatternFill && remainder >= 30) {
+    const preferred = preferredProjectId
+      ? projects.find((item) => item.id === preferredProjectId)
+      : undefined;
+    const pattern = preferred
+      ? patterns.find((item) => item.projectId === preferred.id)
+      : patterns[0];
+    const project = preferred
+      ? preferred
+      : pattern
+        ? projects.find((item) => item.id === pattern.projectId)
+        : defaultProject;
 
     if (project) {
       items.push({

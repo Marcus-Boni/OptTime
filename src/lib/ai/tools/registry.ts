@@ -2,12 +2,14 @@ import type { AppRole } from "@/lib/access-control";
 import type { OperatorActionKind, ToolSpec } from "@/lib/ai/types";
 import { OPERATOR_TOOLS } from "./operator-tools";
 import { READ_TOOLS } from "./read-tools";
+import { SMART_SUGGESTIONS_TOOLS } from "./smart-suggestions-tools";
 import { type AnyAgentTool, toToolSpec } from "./types";
 import { WRITE_TOOLS } from "./write-tools";
 
 const ALL_TOOLS: AnyAgentTool[] = [
   ...READ_TOOLS,
   ...WRITE_TOOLS,
+  ...SMART_SUGGESTIONS_TOOLS,
   ...OPERATOR_TOOLS,
 ];
 

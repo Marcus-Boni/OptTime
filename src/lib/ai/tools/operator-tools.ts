@@ -9,6 +9,7 @@
 import { and, desc, eq, gte, ilike, inArray, isNull, lte } from "drizzle-orm";
 import { z } from "zod";
 import { canManageProject, getDirectReportIds } from "@/lib/access-control";
+import { resolveNaturalDate } from "@/lib/ai/date-resolve";
 import { resolveDurationMinutes } from "@/lib/ai/duration";
 import {
   formatDayLabel,
@@ -32,7 +33,7 @@ import {
   timesheet,
   user,
 } from "@/lib/db/schema";
-import { formatDuration, formatLocalDate, parseLocalDate } from "@/lib/utils";
+import { formatDuration } from "@/lib/utils";
 import {
   listLoggableProjects,
   matchProject,
@@ -40,27 +41,9 @@ import {
 } from "./read-tools";
 import type { AgentTool, ToolContext } from "./types";
 
-const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
-
-/** Accepts YYYY-MM-DD or the relative keywords the model likes to emit. */
+/** Accepts YYYY-MM-DD, DD/MM, relative keywords or PT-BR weekdays. */
 function resolveDate(raw: string | undefined, today: string): string {
-  if (!raw) return today;
-  const value = raw.trim().toLowerCase();
-
-  if (DATE_PATTERN.test(value)) return value;
-  if (value === "hoje" || value === "today") return today;
-  if (value === "ontem" || value === "yesterday") {
-    return formatLocalDate(
-      new Date(parseLocalDate(today).getTime() - 86_400_000),
-    );
-  }
-  if (value === "anteontem") {
-    return formatLocalDate(
-      new Date(parseLocalDate(today).getTime() - 2 * 86_400_000),
-    );
-  }
-
-  return today;
+  return resolveNaturalDate(raw, today, today, { preferPast: true });
 }
 
 interface EntryCandidate {

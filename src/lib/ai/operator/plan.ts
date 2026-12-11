@@ -27,6 +27,7 @@ const STEP_RANK: Record<ConfirmableAction["kind"], number> = {
   pause_timer: 0,
   stop_timer: 0,
   create_time_entry: 1,
+  apply_day_plan: 1,
   update_time_entry: 1,
   delete_time_entry: 1,
   start_timer: 2,
@@ -53,6 +54,11 @@ export function describeStep(action: ConfirmableAction): {
       return {
         title: `Registrar ${formatDuration(action.durationMinutes)} em ${action.projectName ?? "projeto"}`,
         detail: `${action.date} · ${action.description}`,
+      };
+    case "apply_day_plan":
+      return {
+        title: `Registrar ${action.items.length} sugestão(ões) de ${action.date} (${formatDuration(action.planMinutes)})`,
+        detail: `${action.weekday} · total previsto ${formatDuration(action.existingMinutes + action.planMinutes)} de ${formatDuration(action.targetMinutes)}`,
       };
     case "update_time_entry":
       return {
@@ -117,14 +123,24 @@ function withAdjustedTotals(steps: ConfirmableAction[]): ConfirmableAction[] {
   const pendingByPeriod = new Map<string, { minutes: number; count: number }>();
 
   for (const action of steps) {
-    if (action.kind !== "create_time_entry") continue;
+    if (action.kind === "create_time_entry") {
+      const period = getWeekPeriod(action.date);
+      const current = pendingByPeriod.get(period) ?? { minutes: 0, count: 0 };
+      pendingByPeriod.set(period, {
+        minutes: current.minutes + action.durationMinutes,
+        count: current.count + 1,
+      });
+      continue;
+    }
 
-    const period = getWeekPeriod(action.date);
-    const current = pendingByPeriod.get(period) ?? { minutes: 0, count: 0 };
-    pendingByPeriod.set(period, {
-      minutes: current.minutes + action.durationMinutes,
-      count: current.count + 1,
-    });
+    if (action.kind === "apply_day_plan") {
+      const period = getWeekPeriod(action.date);
+      const current = pendingByPeriod.get(period) ?? { minutes: 0, count: 0 };
+      pendingByPeriod.set(period, {
+        minutes: current.minutes + action.planMinutes,
+        count: current.count + action.items.length,
+      });
+    }
   }
 
   if (pendingByPeriod.size === 0) return steps;

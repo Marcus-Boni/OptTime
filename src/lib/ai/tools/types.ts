@@ -21,6 +21,12 @@ export interface ToolContext {
    * produces more than one.
    */
   emitAction: (action: OperatorStepAction) => void;
+  /**
+   * Lazily acquires the signed-in user's delegated Microsoft Graph token for
+   * calendar, Teams calls and M365 evidence. Optional/best-effort: null simply
+   * skips Microsoft signals while keeping Azure DevOps and history intact.
+   */
+  getMicrosoftAccessToken?: () => Promise<string | null>;
 }
 
 export interface ToolExecutionResult {

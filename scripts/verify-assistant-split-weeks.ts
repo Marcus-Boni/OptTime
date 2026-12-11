@@ -6,8 +6,10 @@ import { runInNewContext } from "node:vm";
 import type { SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import ts from "typescript";
+import * as dateResolve from "@/lib/ai/date-resolve";
 import * as duration from "@/lib/ai/duration";
 import * as periods from "@/lib/ai/periods";
+import * as projectMatch from "@/lib/ai/project-match";
 import type { OperatorStepAction } from "@/lib/ai/types";
 import * as capacity from "@/lib/capacity";
 import * as schema from "@/lib/db/schema";
@@ -42,8 +44,10 @@ function loadModule<T>(path: string, extra = "", overrides = {}): T {
     },
   ).outputText;
   const mocks: Record<string, unknown> = {
+    "@/lib/ai/date-resolve": dateResolve,
     "@/lib/ai/duration": duration,
     "@/lib/ai/periods": periods,
+    "@/lib/ai/project-match": projectMatch,
     "@/lib/capacity": capacity,
     "@/lib/db/schema": schema,
     "@/lib/holidays/service": { getHolidaysInRange: async () => [] },
@@ -151,6 +155,7 @@ async function verifyEntryPreparation(): Promise<void> {
   const project = {
     id: "fixture-project",
     name: "Projeto",
+    code: "PRJ",
     color: "#000000",
     isMember: true,
   };

@@ -27,7 +27,12 @@ export function buildOpeningSuggestions(
 
   if (snapshot.incompleteDays.length > 0) {
     const first = snapshot.incompleteDays[0];
-    suggestions.push(`Quais dias estão incompletos nesta semana?`);
+    if (first) {
+      suggestions.push(
+        `Organizar sugestões inteligentes de ${first.weekday} até completar a meta`,
+      );
+    }
+    suggestions.push("Quais dias estão incompletos nesta semana?");
     if (first && snapshot.todayMinutes === 0) {
       suggestions.push("Trabalhei 3h hoje ajustando bugs");
     }
@@ -72,7 +77,15 @@ export function buildFollowUpSuggestions(
 ): string[] {
   const suggestions: string[] = [];
 
-  if (usedTools.has("prepare_time_entry")) {
+  if (usedTools.has("get_smart_suggestions")) {
+    suggestions.push("Organizar e preparar essas sugestões até completar 8h");
+    suggestions.push("Abrir Preencher meu dia");
+  }
+
+  if (
+    usedTools.has("prepare_time_entry") ||
+    usedTools.has("prepare_day_plan")
+  ) {
     suggestions.push("Como ficou minha semana agora?");
     suggestions.push("Meu timesheet já pode ser enviado?");
   }

@@ -10,6 +10,7 @@
  */
 
 import type {
+  ApplyDayPlanAction,
   ApproveTimesheetAction,
   ConfirmableAction,
   CreateTimeEntryAction,
@@ -37,6 +38,8 @@ export interface ExecutionOutcome {
   ok: boolean;
   /** Id of the row the action created, so the history can offer an undo. */
   resultId: string | null;
+  /** Optional structured metadata persisted in the audit log (e.g. batch entryIds for undo). */
+  params?: Record<string, unknown>;
   /** Short confirmation shown in the step row and the toast. */
   message: string;
 }
@@ -116,6 +119,70 @@ async function createTimeEntry(
     ok: true,
     resultId: data.entry?.id ?? null,
     message: `${formatDuration(action.durationMinutes)} registradas`,
+  };
+}
+
+async function applyDayPlan(
+  action: ApplyDayPlanAction,
+): Promise<ExecutionOutcome> {
+  if (action.items.length === 0) {
+    throw new ExecutionError("Nenhum item selecionado no plano do dia.");
+  }
+
+  const missingProject = action.items.find((item) => !item.projectId);
+  if (missingProject) {
+    throw new ExecutionError(
+      `Selecione um projeto para "${missingProject.description}" antes de confirmar.`,
+    );
+  }
+
+  const invalidDescription = action.items.find(
+    (item) => item.description.trim().length < 3,
+  );
+  if (invalidDescription) {
+    throw new ExecutionError(
+      "Cada lançamento precisa de uma descrição com pelo menos 3 caracteres.",
+    );
+  }
+
+  const data = await request<{
+    created: number;
+    entryIds: string[];
+    totalMinutes: number;
+  }>(
+    "/api/time-suggestions/reconstruct/apply",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        date: action.date,
+        items: action.items.map((item) => ({
+          projectId: item.projectId as string,
+          description: item.description.trim(),
+          minutes: item.minutes,
+          billable: item.billable,
+          azureWorkItemId: item.azureWorkItemId ?? null,
+          azureWorkItemTitle: item.azureWorkItemTitle ?? null,
+          source: item.source,
+          ...(item.sourceId ? { sourceId: item.sourceId } : {}),
+        })),
+      }),
+    },
+    "Falha ao registrar o plano de sugestões do dia.",
+  );
+
+  dispatchTimeEntriesUpdated();
+  dispatchTimesheetsUpdated();
+
+  return {
+    ok: true,
+    resultId: data.entryIds[0] ?? null,
+    params: {
+      date: action.date,
+      entryIds: data.entryIds,
+      totalMinutes: data.totalMinutes,
+      count: data.created,
+    },
+    message: `${formatDuration(data.totalMinutes)} registradas em ${data.created} lançamento(s)`,
   };
 }
 
@@ -466,6 +533,8 @@ export async function executeAction(
   switch (action.kind) {
     case "create_time_entry":
       return createTimeEntry(action);
+    case "apply_day_plan":
+      return applyDayPlan(action);
     case "update_time_entry":
       return updateTimeEntry(action);
     case "delete_time_entry":
@@ -501,17 +570,24 @@ export async function logOperatorAction(input: {
   status: "executed" | "failed" | "skipped";
   authorization: "confirmed" | "auto";
   inputMode: "text" | "voice";
+  params?: unknown;
   resultId: string | null;
   errorMessage: string | null;
-}): Promise<void> {
+}): Promise<string | null> {
   try {
-    await fetch("/api/operator/log", {
+    const res = await fetch("/api/operator/log", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(input),
     });
+    if (!res.ok) return null;
+    const data = (await res.json().catch(() => null)) as {
+      entry?: { id?: string };
+    } | null;
+    return data?.entry?.id ?? null;
   } catch (error: unknown) {
     // A missing audit row must never break the action the user asked for.
     console.error("[logOperatorAction]:", error);
+    return null;
   }
 }

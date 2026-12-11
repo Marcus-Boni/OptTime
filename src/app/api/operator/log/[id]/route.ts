@@ -1,7 +1,8 @@
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import { getActiveSession } from "@/lib/access-control";
 import { db } from "@/lib/db";
 import { operatorActionLog, timeEntry } from "@/lib/db/schema";
+import { clearCachedSuggestionsByPrefix } from "@/lib/time-assistant/cache";
 import { LockedTimesheetPeriodError } from "@/lib/time-entry-locks";
 import { lockTimeEntryForMutation } from "@/lib/time-entry-timesheet";
 import { undoOperatorLogSchema } from "@/lib/validations/operator.schema";
@@ -9,9 +10,40 @@ import { undoOperatorLogSchema } from "@/lib/validations/operator.schema";
 /** Actions we can genuinely put back the way they were. */
 const UNDOABLE_KINDS = new Set([
   "create_time_entry",
+  "apply_day_plan",
   "stop_timer",
   "delete_time_entry",
 ]);
+
+function extractBatchEntryIds(
+  paramsRaw: string | null,
+  fallbackId: string | null,
+): string[] {
+  const ids = new Set<string>();
+  if (paramsRaw) {
+    try {
+      const parsed: unknown = JSON.parse(paramsRaw);
+      if (
+        parsed &&
+        typeof parsed === "object" &&
+        "entryIds" in parsed &&
+        Array.isArray((parsed as { entryIds?: unknown }).entryIds)
+      ) {
+        for (const item of (parsed as { entryIds: unknown[] }).entryIds) {
+          if (typeof item === "string" && item.trim().length > 0) {
+            ids.add(item);
+          }
+        }
+      }
+    } catch {
+      // Ignore malformed historical params; fall back to resultId.
+    }
+  }
+  if (ids.size === 0 && fallbackId) {
+    ids.add(fallbackId);
+  }
+  return [...ids];
+}
 
 /**
  * PATCH - Undoes a logged action.
@@ -76,6 +108,90 @@ export async function PATCH(
         { error: "Esta ação não pode ser desfeita" },
         { status: 409 },
       );
+    }
+
+    if (log.kind === "apply_day_plan") {
+      const batchIds = extractBatchEntryIds(log.params, log.resultId);
+      if (batchIds.length === 0) {
+        return Response.json(
+          { error: "Nenhum lançamento associado para desfazer" },
+          { status: 404 },
+        );
+      }
+
+      const entries = await db.query.timeEntry.findMany({
+        where: and(
+          inArray(timeEntry.id, batchIds),
+          eq(timeEntry.userId, session.user.id),
+        ),
+        columns: {
+          id: true,
+          userId: true,
+          date: true,
+          projectId: true,
+          deletedAt: true,
+          timesheetId: true,
+        },
+      });
+
+      const activeEntries = entries.filter((item) => !item.deletedAt);
+      if (activeEntries.length === 0) {
+        return Response.json(
+          { error: "Os lançamentos deste plano já foram excluídos" },
+          { status: 409 },
+        );
+      }
+
+      const activeIds = activeEntries.map((item) => item.id);
+
+      const undone = await db.transaction(async (tx) => {
+        for (const item of activeEntries) {
+          if (!(await lockTimeEntryForMutation(tx, item))) return false;
+        }
+
+        const pending = await tx.query.operatorActionLog.findFirst({
+          where: and(
+            eq(operatorActionLog.id, log.id),
+            eq(operatorActionLog.status, "executed"),
+            isNull(operatorActionLog.undoneAt),
+          ),
+          columns: { id: true },
+        });
+        if (!pending) return false;
+
+        const now = new Date();
+        await tx
+          .update(timeEntry)
+          .set({ deletedAt: now })
+          .where(inArray(timeEntry.id, activeIds));
+
+        await tx
+          .update(operatorActionLog)
+          .set({ status: "undone", undoneAt: now })
+          .where(eq(operatorActionLog.id, log.id));
+
+        return true;
+      });
+
+      if (!undone) {
+        return Response.json(
+          {
+            error:
+              "Um ou mais apontamentos mudaram durante a operação. Atualize e tente novamente.",
+          },
+          { status: 409 },
+        );
+      }
+
+      clearCachedSuggestionsByPrefix(`${session.user.id}:`);
+
+      return Response.json({
+        undone: true,
+        restored: false,
+        entryId: activeIds[0],
+        entryIds: activeIds,
+        removedCount: activeIds.length,
+      });
     }
 
     const entry = await db.query.timeEntry.findFirst({

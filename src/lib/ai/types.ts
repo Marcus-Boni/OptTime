@@ -7,6 +7,10 @@ import type { AppRole } from "@/lib/access-control";
 import type { ChatAttachmentPayload } from "@/lib/ai/attachments";
 import type { GenerativeUiSpec } from "@/lib/ai/generative-ui/catalog";
 import type { UiCommandId } from "@/lib/ai/operator/ui-commands";
+import type {
+  ReconstructConfidence,
+  ReconstructSourceKind,
+} from "@/types/reconstruct";
 
 export type ProviderName = "foundry" | "local_fallback";
 
@@ -202,6 +206,47 @@ export interface OptionListItem {
   meta?: string;
 }
 
+export interface DayPlanActionItem {
+  id: string;
+  projectId: string | null;
+  projectName: string;
+  projectColor: string | null;
+  description: string;
+  minutes: number;
+  estimatedMinutes: number;
+  startsAt: string | null;
+  billable: boolean;
+  azureWorkItemId: number | null;
+  azureWorkItemTitle: string | null;
+  source: ReconstructSourceKind;
+  sourceId?: string;
+  confidence: ReconstructConfidence;
+  evidence: string;
+}
+
+export interface SmartSuggestionsSources {
+  calendar: boolean;
+  calls: boolean;
+  documents: boolean;
+  azureDevops: boolean;
+  commits: boolean;
+  patterns: boolean;
+}
+
+export interface SmartSuggestionsCard {
+  kind: "smart_suggestions";
+  date: string;
+  weekday: string;
+  targetMinutes: number;
+  existingMinutes: number;
+  gapMinutes: number;
+  planMinutes: number;
+  wasScaledDown: boolean;
+  items: DayPlanActionItem[];
+  warnings: string[];
+  sources: SmartSuggestionsSources;
+}
+
 export interface OptionListCard {
   kind: "option_list";
   id: string;
@@ -222,6 +267,7 @@ export type AssistantCard =
   | ProjectsCard
   | WorkItemsCard
   | GenerativeUiCard
+  | SmartSuggestionsCard
   | OptionListCard;
 
 // ─── Write actions (human-in-the-loop confirmation) ──────────────────
@@ -239,6 +285,29 @@ export interface CreateTimeEntryAction {
   azureWorkItemTitle: string | null;
   /** Warning shown in the card (e.g. locked timesheet, missing project). */
   warning: string | null;
+}
+
+export interface ApplyDayPlanAction {
+  kind: "apply_day_plan";
+  /** Unique per proposal so distinct plans in later turns can execute independently. */
+  id: string;
+  date: string;
+  weekday: string;
+  targetMinutes: number;
+  existingMinutes: number;
+  gapMinutes: number;
+  planMinutes: number;
+  wasScaledDown: boolean;
+  items: DayPlanActionItem[];
+  /**
+   * True when safety gates demand explicit confirmation even in autopilot mode
+   * (unresolved project, unrecognized project fallback, holiday, or pattern-only).
+   */
+  requiresConfirmation: boolean;
+  warnings: string[];
+  /** Primary warning surfaced inline on the confirmation card. */
+  warning: string | null;
+  sources: SmartSuggestionsSources;
 }
 
 export interface StartTimerAction {
@@ -435,6 +504,7 @@ export interface OperatorPlanAction {
 
 export type AssistantAction =
   | CreateTimeEntryAction
+  | ApplyDayPlanAction
   | StartTimerAction
   | StopTimerAction
   | SubmitTimesheetAction
@@ -512,4 +582,6 @@ export interface AgentUserContext {
   today: string;
   /** Current dashboard route the user is looking at. */
   activePath?: string;
+  /** Currently selected date in `/dashboard/time`, when viewing that page. */
+  selectedDate?: string;
 }

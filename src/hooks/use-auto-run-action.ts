@@ -33,6 +33,7 @@ interface AutoRunnableAction {
 export function useAutoRunAction(
   action: AutoRunnableAction,
   run: () => void | Promise<void>,
+  enabled = true,
 ): AutoRunState {
   const { permissionFor, isLoading } = useOperatorPolicy();
   const [isAutoRunning, setIsAutoRunning] = useState(false);
@@ -49,7 +50,8 @@ export function useAutoRunAction(
     runRef.current = run;
   }, [run]);
 
-  const willAutoRun = !isLoading && permissionFor(action.kind) === "auto";
+  const willAutoRun =
+    enabled && !isLoading && permissionFor(action.kind) === "auto";
 
   useEffect(() => {
     if (!willAutoRun || firedRef.current) return;

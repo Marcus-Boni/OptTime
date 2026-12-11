@@ -17,6 +17,7 @@ import {
 import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { ApplyDayPlanCard } from "@/components/ai/operator/ApplyDayPlanCard";
 import {
   DeleteTimeEntryCard,
   ExportReportCard,
@@ -1305,6 +1306,8 @@ export function AssistantActionView({
   switch (action.kind) {
     case "create_time_entry":
       return <CreateTimeEntryCard action={action} inputMode={inputMode} />;
+    case "apply_day_plan":
+      return <ApplyDayPlanCard action={action} inputMode={inputMode} />;
     case "start_timer":
       return <StartTimerCard action={action} inputMode={inputMode} />;
     case "stop_timer":

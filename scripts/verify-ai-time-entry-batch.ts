@@ -9,6 +9,7 @@ import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
+import * as dateResolve from "@/lib/ai/date-resolve";
 import * as duration from "@/lib/ai/duration";
 import * as uiCommands from "@/lib/ai/operator/ui-commands";
 import * as projectMatch from "@/lib/ai/project-match";
@@ -89,6 +90,7 @@ type WriteModule = {
 
 const writeTools = loadModule<WriteModule>("src/lib/ai/tools/write-tools.ts", {
   "@/app/(dashboard)/dashboard/settings/tabs": { SETTINGS_TABS: [] },
+  "@/lib/ai/date-resolve": dateResolve,
   "@/lib/ai/duration": duration,
   "@/lib/ai/operator/navigation": inert,
   "@/lib/ai/operator/ui-commands": uiCommands,

@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { renderToStaticMarkup } from "react-dom/server";
+import { AssistantActionView } from "@/components/ai/AssistantActions";
+import { AssistantCardView } from "@/components/ai/AssistantCards";
 import {
   AnimateIcon,
   Bot,
@@ -163,6 +165,136 @@ assert.equal(
   "All custom and shell Animate UI icons must render crisp SVG elements",
 );
 
+const smartSuggestionsCardMarkup = renderToStaticMarkup(
+  <AssistantCardView
+    card={{
+      kind: "smart_suggestions",
+      date: "2026-12-08",
+      weekday: "terça-feira",
+      targetMinutes: 480,
+      existingMinutes: 60,
+      gapMinutes: 420,
+      planMinutes: 420,
+      wasScaledDown: false,
+      warnings: [],
+      sources: {
+        calendar: true,
+        calls: false,
+        documents: false,
+        azureDevops: true,
+        commits: true,
+        patterns: true,
+      },
+      items: [
+        {
+          id: "sg_1",
+          projectId: "sicoob-1",
+          projectName: "SICOOB - Gestão de Projetos Sociais",
+          projectColor: "#10b981",
+          description: "Implementar fluxo de prestação de contas",
+          minutes: 180,
+          estimatedMinutes: 180,
+          startsAt: "2026-12-08T14:00:00Z",
+          billable: true,
+          azureWorkItemId: 401,
+          azureWorkItemTitle: null,
+          source: "commits",
+          confidence: "high",
+          evidence: "3 commits em gestao-social-web",
+        },
+      ],
+    }}
+    onPrompt={() => undefined}
+  />,
+);
+assert.ok(
+  smartSuggestionsCardMarkup.includes("Sugestões inteligentes"),
+  "SmartSuggestionsCard must render its heading",
+);
+assert.ok(
+  smartSuggestionsCardMarkup.includes("Preparar cadastro"),
+  "SmartSuggestionsCard must offer the 1-click prepare button",
+);
+assert.ok(
+  smartSuggestionsCardMarkup.includes('role="progressbar"'),
+  "SmartSuggestionsCard must expose accessible progressbar semantics",
+);
+
+const applyDayPlanMarkup = renderToStaticMarkup(
+  <AssistantActionView
+    action={{
+      kind: "apply_day_plan",
+      id: "plan-visual-test",
+      date: "2026-12-08",
+      weekday: "terça-feira",
+      targetMinutes: 480,
+      existingMinutes: 120,
+      gapMinutes: 360,
+      planMinutes: 360,
+      wasScaledDown: true,
+      requiresConfirmation: true,
+      warnings: [
+        'Não reconheci "livro", então pré-selecionei seu único projeto ativo (SICOOB - Gestão de Projetos Sociais).',
+      ],
+      warning:
+        'Não reconheci "livro", então pré-selecionei seu único projeto ativo (SICOOB - Gestão de Projetos Sociais).',
+      sources: {
+        calendar: true,
+        calls: false,
+        documents: false,
+        azureDevops: true,
+        commits: true,
+        patterns: true,
+      },
+      items: [
+        {
+          id: "sg_1",
+          projectId: "sicoob-1",
+          projectName: "SICOOB - Gestão de Projetos Sociais",
+          projectColor: "#10b981",
+          description: "Daily de alinhamento",
+          minutes: 30,
+          estimatedMinutes: 30,
+          startsAt: "2026-12-08T13:00:00Z",
+          billable: true,
+          azureWorkItemId: null,
+          azureWorkItemTitle: null,
+          source: "calendar",
+          confidence: "high",
+          evidence: "Evento de 30min no calendário.",
+        },
+        {
+          id: "sg_2",
+          projectId: "sicoob-1",
+          projectName: "SICOOB - Gestão de Projetos Sociais",
+          projectColor: "#10b981",
+          description: "Implementar fluxo de prestação de contas",
+          minutes: 330,
+          estimatedMinutes: 420,
+          startsAt: "2026-12-08T14:00:00Z",
+          billable: true,
+          azureWorkItemId: 401,
+          azureWorkItemTitle: null,
+          source: "commits",
+          confidence: "high",
+          evidence: "3 commits em gestao-social-web.",
+        },
+      ],
+    }}
+  />,
+);
+assert.ok(
+  applyDayPlanMarkup.includes("08/12/2026") &&
+    applyDayPlanMarkup.includes("Confirmar (6h)") &&
+    applyDayPlanMarkup.includes("ajustadas proporcionalmente"),
+  "ApplyDayPlanCard must render formatted date, scaling transparency notice and confirm CTA",
+);
+assert.ok(
+  applyDayPlanMarkup.includes("SICOOB - Gestão de Projetos Sociais") &&
+    applyDayPlanMarkup.includes("#401"),
+  "ApplyDayPlanCard must render resolved project and work item badge",
+);
+
 console.info(
-  "Visual components: solid series colors, values, indeterminate status, sliding tabs and animated icons verified.",
+  "Visual components: solid series colors, values, indeterminate status, sliding tabs, smart suggestion cards and animated icons verified.",
 );

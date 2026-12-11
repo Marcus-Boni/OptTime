@@ -49,6 +49,8 @@ export interface RunAgentOptions {
   signal: AbortSignal;
   /** Operator permissions; defaults to "always ask" when omitted. */
   settings?: OperatorSettings;
+  /** Optional lazy Microsoft Graph access-token getter for smart suggestions. */
+  getMicrosoftAccessToken?: () => Promise<string | null>;
 }
 
 /**
@@ -59,6 +61,16 @@ export interface RunAgentOptions {
 function actionFingerprint(action: OperatorStepAction): string {
   if (action.kind === "navigate") return `navigate:${action.path}`;
   if (action.kind === "ui_command") return `ui_command:${action.command}`;
+  if (action.kind === "apply_day_plan") {
+    return `apply_day_plan:${action.date}:${JSON.stringify(
+      action.items.map((item) => [
+        item.id,
+        item.projectId,
+        item.minutes,
+        item.description,
+      ]),
+    )}`;
+  }
   return JSON.stringify(action);
 }
 
@@ -106,6 +118,7 @@ export async function* runAgent(
     actor,
     signal,
     settings = DEFAULT_OPERATOR_SETTINGS,
+    getMicrosoftAccessToken,
   } = options;
 
   const snapshot = await buildAssistantSnapshot(user, actor);
@@ -121,6 +134,7 @@ export async function* runAgent(
     actor,
     emitCard: (card) => pendingCards.push(card),
     emitAction: (action) => pendingActions.push(action),
+    getMicrosoftAccessToken,
   };
 
   const usedTools = new Set<string>();

@@ -3,10 +3,11 @@ import { ptBR } from "date-fns/locale";
 import { and, eq, gte, inArray, isNull, lte } from "drizzle-orm";
 import {
   type ActorContext,
+  getAccessibleProjectIds,
   getDirectReportIds,
   getManagedProjectIds,
 } from "@/lib/access-control";
-import { resolvePeriod } from "@/lib/ai/periods";
+import { eachDate, formatDayLabel, resolvePeriod } from "@/lib/ai/periods";
 import type { AgentUserContext } from "@/lib/ai/types";
 import {
   adjustedWeeklyCapacityMinutes,
@@ -16,6 +17,7 @@ import {
 import { db } from "@/lib/db";
 import {
   activeTimer,
+  project,
   projectMember,
   timeEntry,
   timesheet,
@@ -184,6 +186,34 @@ export async function buildAssistantSnapshot(
       : timer.accumulatedMs + (Date.now() - timer.startedAt.getTime())
     : 0;
 
+  let topProjects = memberships
+    .map((m) => m.project)
+    .filter(
+      (p): p is { id: string; name: string; code: string; status: string } =>
+        Boolean(p) && p?.status === "active",
+    )
+    .slice(0, 12)
+    .map((p) => ({ id: p.id, name: p.name, code: p.code }));
+
+  if (topProjects.length === 0) {
+    const accessibleIds = await getAccessibleProjectIds(actor);
+    if (accessibleIds === null || accessibleIds.length > 0) {
+      const accessibleRows = await db.query.project.findMany({
+        where:
+          accessibleIds === null
+            ? eq(project.status, "active")
+            : and(
+                eq(project.status, "active"),
+                inArray(project.id, accessibleIds),
+              ),
+        columns: { id: true, name: true, code: true },
+        orderBy: (table, { asc }) => [asc(table.name)],
+        limit: 12,
+      });
+      topProjects = accessibleRows;
+    }
+  }
+
   return {
     todayLabel: format(
       parseLocalDate(user.today),
@@ -211,14 +241,7 @@ export async function buildAssistantSnapshot(
       projectName: timer?.project?.name ?? null,
       elapsedMinutes: Math.floor(elapsedMs / 60_000),
     },
-    topProjects: memberships
-      .map((m) => m.project)
-      .filter(
-        (p): p is { id: string; name: string; code: string; status: string } =>
-          Boolean(p) && p?.status === "active",
-      )
-      .slice(0, 12)
-      .map((p) => ({ id: p.id, name: p.name, code: p.code })),
+    topProjects,
     pendingApprovals: await countPendingApprovals(actor),
     incompleteDays,
   };
@@ -297,10 +320,19 @@ export function renderSnapshotForPrompt(
   snapshot: AssistantSnapshot,
 ): string {
   const weekHolidays = snapshot.weekHolidays ?? [];
+  const thisWeekRange = resolvePeriod("this_week", user.today);
+  const weekCalendar = eachDate(thisWeekRange.from, thisWeekRange.to)
+    .map((iso) => {
+      const shortDay = format(parseLocalDate(iso), "EEE", { locale: ptBR });
+      return `${shortDay} ${formatDayLabel(iso)} (${iso})`;
+    })
+    .join(", ");
+
   const lines: string[] = [
     "## Estado atual do usuário (dados reais, já consultados)",
     `- Nome: ${user.name} · Função: ${translateRole(user.role)}`,
     `- Hoje: ${snapshot.todayLabel} (${user.today})${snapshot.todayHoliday ? ` · FERIADO (${snapshot.todayHoliday} — meta 0h)` : ""}`,
+    `- Calendário desta semana (${snapshot.weekPeriod}): ${weekCalendar}`,
     `- Horas hoje: ${formatDuration(snapshot.todayMinutes)}`,
     `- Horas nesta semana (${snapshot.weekPeriod}): ${formatDuration(snapshot.weekMinutes)} de ${formatDuration(snapshot.weekTargetMinutes)}${weekHolidays.length > 0 ? ` (meta ajustada por feriado)` : ""}`,
     `- Timesheet desta semana: ${snapshot.weekStatus}`,
@@ -343,7 +375,12 @@ export function renderSnapshotForPrompt(
     );
   }
 
-  if (snapshot.topProjects.length > 0) {
+  if (snapshot.topProjects.length === 1 && snapshot.topProjects[0]) {
+    const only = snapshot.topProjects[0];
+    lines.push(
+      `- Projeto único ativo do usuário: ${only.name} [${only.code}] (use-o quando o usuário se referir a "o projeto" ou "meu projeto")`,
+    );
+  } else if (snapshot.topProjects.length > 1) {
     lines.push(
       `- Projetos do usuário: ${snapshot.topProjects
         .map((p) => `${p.name} [${p.code}]`)
@@ -353,6 +390,12 @@ export function renderSnapshotForPrompt(
 
   if (user.activePath) {
     lines.push(`- Página aberta agora: ${user.activePath}`);
+  }
+
+  if (user.selectedDate) {
+    lines.push(
+      `- Data selecionada no Registro de Horas: ${formatDayLabel(user.selectedDate)} (${user.selectedDate})`,
+    );
   }
 
   return lines.join("\n");

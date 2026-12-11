@@ -27,6 +27,7 @@ import type {
   AssistantCard,
   ProviderName,
 } from "@/lib/ai/types";
+import { useUIStore } from "@/stores/ui.store";
 
 const STORAGE_VERSION = "v3";
 const LEGACY_STORAGE_VERSION = "v2";
@@ -769,6 +770,9 @@ export function useTimeBot({ userId, activePath, enabled }: UseTimeBotOptions) {
       let finishedCleanly = false;
 
       try {
+        const selectedDate = activePath?.startsWith("/dashboard/time")
+          ? (useUIStore.getState().timePageDate ?? undefined)
+          : undefined;
         const res = await fetch("/api/ai/chat", {
           method: "POST",
           headers: {
@@ -779,7 +783,11 @@ export function useTimeBot({ userId, activePath, enabled }: UseTimeBotOptions) {
             message: messageText,
             ...(attachments.length > 0 ? { attachments } : {}),
             history,
-            context: { activePath, timeZone: resolveTimeZone() },
+            context: {
+              activePath,
+              timeZone: resolveTimeZone(),
+              ...(selectedDate ? { selectedDate } : {}),
+            },
           }),
           signal: controller.signal,
         });

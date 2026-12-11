@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { addDays, subDays } from "date-fns";
+import { subDays } from "date-fns";
 import { and, eq, gte, isNull, lte } from "drizzle-orm";
 import { z } from "zod";
 import { SETTINGS_TABS } from "@/app/(dashboard)/dashboard/settings/tabs";
+import { parseNaturalDate, resolveNaturalDate } from "@/lib/ai/date-resolve";
 import { parseDurationText, resolveDurationMinutes } from "@/lib/ai/duration";
 import {
   buildProjectPath,
@@ -33,26 +34,10 @@ import { formatDuration, formatLocalDate, parseLocalDate } from "@/lib/utils";
 import { listLoggableProjects, matchProject } from "./read-tools";
 import type { AgentTool, ToolContext } from "./types";
 
-const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
-
-/** Accepts YYYY-MM-DD or relative keywords the model likes to emit. */
+/** Accepts YYYY-MM-DD, DD/MM, relative keywords or PT-BR weekdays. */
 function resolveDate(raw: string | undefined, today: string): string {
-  if (!raw) return today;
-  const value = raw.trim().toLowerCase();
-
-  if (DATE_PATTERN.test(value)) return value;
-  if (value === "hoje" || value === "today") return today;
-  if (value === "ontem" || value === "yesterday") {
-    return formatLocalDate(subDays(parseLocalDate(today), 1));
-  }
-  if (value === "anteontem") {
-    return formatLocalDate(subDays(parseLocalDate(today), 2));
-  }
-  if (value === "amanha" || value === "amanhã" || value === "tomorrow") {
-    return formatLocalDate(addDays(parseLocalDate(today), 1));
-  }
-
-  return today;
+  if (!raw || !raw.trim()) return today;
+  return parseNaturalDate(raw, today, { preferPast: true }) ?? raw.trim();
 }
 
 function buildEntryWarning(
@@ -790,7 +775,7 @@ export const runUiCommandTool: AgentTool<z.infer<typeof uiCommandArgsSchema>> =
             : {}),
           ...(args.description ? { description: args.description.trim() } : {}),
           ...(args.date
-            ? { date: resolveDate(args.date, ctx.user.today) }
+            ? { date: resolveNaturalDate(args.date, ctx.user.today) }
             : {}),
           ...(durationMinutes ? { durationMinutes } : {}),
         };

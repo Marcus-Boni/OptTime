@@ -250,14 +250,28 @@ export function OperatorPlanCard({
     [action.steps],
   );
 
-  /** True when every step is pre-authorised, so the plan may run on arrival. */
+  /** True when every step is pre-authorised and passes safety checks. */
   const runsUnattended = useMemo(() => {
     if (isLoading || confirmableSteps.length === 0) return false;
 
     return confirmableSteps.every((step) => {
       const stepAction = step.action;
       if (!isConfirmableAction(stepAction)) return true;
-      return permissionFor(stepAction.kind) === "auto";
+      if (permissionFor(stepAction.kind) !== "auto") return false;
+      if (stepAction.kind === "create_time_entry" && !stepAction.projectId) {
+        return false;
+      }
+      if (stepAction.kind === "start_timer" && !stepAction.projectId) {
+        return false;
+      }
+      if (
+        stepAction.kind === "apply_day_plan" &&
+        (stepAction.requiresConfirmation ||
+          stepAction.items.some((item) => !item.projectId))
+      ) {
+        return false;
+      }
+      return true;
     });
   }, [confirmableSteps, isLoading, permissionFor]);
 
@@ -297,6 +311,7 @@ export function OperatorPlanCard({
             status: "executed",
             authorization: runsUnattended ? "auto" : "confirmed",
             inputMode,
+            params: outcome.params,
             resultId: outcome.resultId,
             errorMessage: null,
           });

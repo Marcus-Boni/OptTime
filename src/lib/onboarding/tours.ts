@@ -477,7 +477,7 @@ export const TOURS: readonly TourDefinition[] = [
         id: "timebot",
         title: "TimeBot",
         description:
-          "Converse em português, anexe prints de agenda ou planilhas CSV/Excel e peça painéis visuais sob medida com /painel. Você pode editar mensagens criando ramificações e continuar digitando na fila enquanto ele responde.",
+          "Converse em português, use /sugestoes para organizar e cadastrar as sugestões inteligentes do dia até fechar sua meta, anexe prints de agenda ou planilhas CSV/Excel e peça painéis visuais sob medida com /painel. Você pode editar mensagens criando ramificações e continuar digitando na fila enquanto ele responde.",
         target: '[data-tour="timebot-launcher"]',
         placement: "left",
         hint: "Atalho: Ctrl/Cmd + J. Cole prints direto no chat com Ctrl+V.",

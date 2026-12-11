@@ -9,16 +9,19 @@ import {
   FolderKanban,
   Inbox,
   ListChecks,
+  Sparkles,
   Timer,
   Users,
 } from "lucide-react";
 import { GenerativeUiRenderer } from "@/components/ai/GenerativeUiRenderer";
 import { OptionListCard } from "@/components/ai/OptionListCard";
+import { Button } from "@/components/ui/button";
 import type {
   ApprovalsCard,
   AssistantCard,
   EntriesListCard,
   ProjectsCard,
+  SmartSuggestionsCard,
   TeamOverviewCard,
   TimerCard,
   TimesheetStatusCard,
@@ -648,6 +651,129 @@ function WorkItems({ card }: { card: WorkItemsCard }) {
   );
 }
 
+const SMART_SOURCE_LABELS: Record<string, string> = {
+  calendar: "Calendário",
+  teams_attendance: "Teams real",
+  teams_call: "Chamada Teams",
+  document: "Documento",
+  pull_request: "PR",
+  commits: "Commits",
+  work_item: "Work Item",
+  pattern: "Padrão",
+};
+
+function SmartSuggestions({
+  card,
+  onPrompt,
+  isStreaming,
+}: {
+  card: SmartSuggestionsCard;
+  onPrompt?: (prompt: string) => void;
+  isStreaming: boolean;
+}) {
+  const projected = card.existingMinutes + card.planMinutes;
+
+  return (
+    <CardShell
+      icon={<Sparkles className="h-3.5 w-3.5" />}
+      title={`Sugestões inteligentes · ${card.weekday}`}
+      subtitle={`${card.date} · ${card.items.length} sugestão(ões)`}
+      badge={
+        <span className="shrink-0 rounded-full bg-orange-500/10 px-2 py-0.5 font-mono font-medium text-[10.5px] text-orange-600 tabular-nums dark:text-orange-400">
+          {formatDuration(card.planMinutes)}
+        </span>
+      }
+    >
+      <div className="space-y-3">
+        <div>
+          <div className="flex items-baseline justify-between gap-2 text-[11px]">
+            <span className="text-neutral-500 dark:text-neutral-400">
+              Previsto:{" "}
+              <strong className="font-mono text-foreground tabular-nums">
+                {formatDuration(projected)}
+              </strong>{" "}
+              de{" "}
+              <span className="font-mono tabular-nums">
+                {formatDuration(card.targetMinutes)}
+              </span>
+            </span>
+            {card.existingMinutes > 0 && (
+              <span className="font-mono text-[10px] text-neutral-400 tabular-nums dark:text-neutral-500">
+                já registrado {formatDuration(card.existingMinutes)}
+              </span>
+            )}
+          </div>
+          <ProgressBar
+            value={projected}
+            target={Math.max(card.targetMinutes, 1)}
+            className="mt-1.5"
+          />
+        </div>
+
+        {card.items.length === 0 ? (
+          <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
+            {card.gapMinutes < 15
+              ? "Este dia já atingiu a meta de horas."
+              : "Nenhuma sugestão automática encontrada para este dia."}
+          </p>
+        ) : (
+          <ul className="divide-y divide-black/[0.06] dark:divide-white/[0.06]">
+            {card.items.map((item) => (
+              <li
+                key={item.id}
+                className="flex items-start gap-2.5 py-2 first:pt-0 last:pb-0"
+              >
+                <span
+                  className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-orange-500"
+                  style={
+                    item.projectColor
+                      ? { backgroundColor: item.projectColor }
+                      : undefined
+                  }
+                  aria-hidden="true"
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-medium text-[11.5px] text-foreground">
+                    {item.description}
+                  </p>
+                  <p className="text-[10px] text-neutral-500 dark:text-neutral-400">
+                    {SMART_SOURCE_LABELS[item.source] ?? item.source} ·{" "}
+                    {item.projectId ? item.projectName : "Projeto a definir"}
+                    {item.azureWorkItemId ? ` · #${item.azureWorkItemId}` : ""}
+                  </p>
+                </div>
+                <span className="shrink-0 rounded-md bg-neutral-100 px-1.5 py-0.5 font-mono font-semibold text-[11px] text-foreground tabular-nums dark:bg-white/[0.06]">
+                  {formatDuration(item.minutes)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {card.items.length > 0 && onPrompt && (
+          <div className="flex justify-end pt-1">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={isStreaming}
+              onClick={() =>
+                onPrompt(
+                  `Organize e prepare para cadastrar todas as sugestões inteligentes de ${card.date} até completar ${formatDuration(card.targetMinutes)}`,
+                )
+              }
+              className="h-7 cursor-pointer gap-1.5 border-orange-500/30 text-[11px] text-orange-600 hover:bg-orange-500/10 dark:text-orange-400"
+            >
+              <Sparkles className="h-3 w-3" aria-hidden="true" />
+              Preparar cadastro ({formatDuration(card.planMinutes)})
+            </Button>
+          </div>
+        )}
+      </div>
+    </CardShell>
+  );
+}
+
 export interface AssistantCardViewProps {
   card: AssistantCard;
   onPrompt?: (prompt: string) => void;
@@ -678,6 +804,14 @@ export function AssistantCardView({
       return <WorkItems card={card} />;
     case "generative_ui":
       return <GenerativeUiRenderer spec={card.spec} onPrompt={onPrompt} />;
+    case "smart_suggestions":
+      return (
+        <SmartSuggestions
+          card={card}
+          onPrompt={onPrompt}
+          isStreaming={isStreaming}
+        />
+      );
     case "option_list":
       return (
         <OptionListCard

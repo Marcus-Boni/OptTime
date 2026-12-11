@@ -229,6 +229,26 @@ function stripLeadingProjectFiller(reference: string): string {
   return reference.trim().replace(LEADING_PROJECT_FILLER, "").trim();
 }
 
+/**
+ * Resolução de projeto para ferramentas de escrita/planejamento: aplica o
+ * casamento tolerante padrão e, se não houver acerto direto, remove prefixos
+ * conversacionais como "no projeto ..." ou "projeto ...".
+ */
+export function resolveLoggableProjectReference<T extends MatchableProject>(
+  reference: string | undefined | null,
+  projects: T[],
+): ProjectMatchResult<T> {
+  const direct = resolveProjectReference(reference, projects);
+  if (direct.tier !== "none" || !reference) return direct;
+
+  const stripped = stripLeadingProjectFiller(reference);
+  if (stripped && stripped.toLowerCase() !== reference.trim().toLowerCase()) {
+    return resolveProjectReference(stripped, projects);
+  }
+
+  return direct;
+}
+
 function resolveWithClientNameFallback<T extends ReadableMatchableProject>(
   reference: string,
   pool: T[],

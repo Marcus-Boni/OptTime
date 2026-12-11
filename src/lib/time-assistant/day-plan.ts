@@ -52,8 +52,12 @@ import {
   getWeeklyTimesheetStatusForDate,
   TIMESHEET_PERIOD_LOCKED_MESSAGE,
 } from "@/lib/time-entry-locks";
-import { shiftDay, todayInAppTimeZone } from "@/lib/timezone";
-import { formatLocalDate, parseLocalDate } from "@/lib/utils";
+import {
+  dateOfInstantInAppTimeZone,
+  shiftDay,
+  todayInAppTimeZone,
+} from "@/lib/timezone";
+import { parseLocalDate } from "@/lib/utils";
 import type {
   AzureDevOpsAssignedWorkItem,
   AzureDevOpsPullRequest,
@@ -136,6 +140,21 @@ export interface BuildDayPlanForUserInput {
    * agents write their own prose, so it defaults to off.
    */
   polish?: boolean;
+  /**
+   * Optional explicit daily target in minutes (15..1440), e.g. when the user
+   * asks to organize a day up to 8h even on a reduced-capacity profile.
+   */
+  targetMinutesOverride?: number;
+  /**
+   * When false, skips the synthetic weekday-pattern filler block so only
+   * concrete evidence signals remain. Defaults to true.
+   */
+  includePatternFill?: boolean;
+  /**
+   * Optional preferred project used for the pattern-completion block when the
+   * user explicitly asked to fill the day on a specific project.
+   */
+  preferredProjectId?: string;
 }
 
 /**
@@ -150,6 +169,9 @@ export async function buildDayPlanForUser({
   date,
   microsoftAccessToken,
   polish = false,
+  targetMinutesOverride,
+  includePatternFill = true,
+  preferredProjectId,
 }: BuildDayPlanForUserInput): Promise<DayPlan> {
   const today = todayInAppTimeZone();
   const warnings: string[] = [];
@@ -521,12 +543,17 @@ export async function buildDayPlanForUser({
     warnings.push(`Feriado (${holiday.name}) — sem meta de horas neste dia.`);
   }
 
-  const targetMinutes = adjustedDailyTargetMinutes(
+  const profileTargetMinutes = adjustedDailyTargetMinutes(
     profile?.weeklyCapacity,
     date,
     holiday ? new Set([date]) : new Set<string>(),
     WORKING_DAYS_PER_WEEK,
   );
+  const targetMinutes =
+    typeof targetMinutesOverride === "number" &&
+    Number.isFinite(targetMinutesOverride)
+      ? Math.max(15, Math.min(24 * 60, Math.round(targetMinutesOverride)))
+      : profileTargetMinutes;
   const existingMinutes = existingEntries.reduce(
     (sum, entry) => sum + entry.duration,
     0,
@@ -560,10 +587,11 @@ export async function buildDayPlanForUser({
       : [];
 
   // Azure filters commits by a naive timestamp range, so a late-night commit
-  // can arrive tagged with the neighbouring day. Trust the local date.
+  // can arrive tagged with the neighbouring day. Bucket in the app timezone so
+  // UTC servers never shift evening BRT commits into the next day.
   const commitSessions = buildCommitSessions(
     commits.filter(
-      (commit) => formatLocalDate(new Date(commit.timestamp)) === date,
+      (commit) => dateOfInstantInAppTimeZone(commit.timestamp) === date,
     ),
   );
 
@@ -623,6 +651,8 @@ export async function buildDayPlanForUser({
     projects,
     defaultBillable: profile?.timeDefaultBillable ?? true,
     warnings,
+    includePatternFill,
+    preferredProjectId,
     sources: {
       calendar: calendarAvailable,
       calls: collaboration.sources.calls,
